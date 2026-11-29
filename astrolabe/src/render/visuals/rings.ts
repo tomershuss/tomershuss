@@ -49,7 +49,7 @@ void main() {
   float pen = 0.004 + uStarAngle * max(-al, 0.0);
   float shadow = al < 0.0 ? smoothstep(1.0 - pen, 1.0 + pen, perp) : 1.0;
   bool sameSide = V.z * uLightDir.z > 0.0;
-  float refl = (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV))) * (0.35 + 0.65 * mu0 / (mu0 + muV)) * 0.62;
+  float refl = (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV))) * (0.35 + 0.65 * mu0 / (mu0 + muV)) * 0.92;
   float trans = exp(-tau / mu0) * (1.0 - exp(-tau / muV)) * 0.7 + (1.0 - exp(-tau * 0.6)) * 0.03;
   float lit = sameSide ? refl : trans;
   // Forward-scattering boost when looking toward the star through the ring.

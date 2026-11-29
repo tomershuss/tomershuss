@@ -38,7 +38,13 @@ export class CameraRig {
   state(): CameraState { return { distance: this.targetDistance, azimuth: this.azimuth, elevation: this.elevation }; }
 
   setState(s: Partial<CameraState>, instant = false): void {
-    if (s.distance !== undefined) { this.targetDistance = this.clampDist(s.distance); if (instant) this.distance = this.targetDistance; }
+    if (s.distance !== undefined) {
+      // Do not clamp against minDistance here: it belongs to whatever body was focused before and
+      // may be stale (e.g. the Sun's radius when the next scene frames a moon). update() clamps
+      // against the current focus every frame.
+      this.targetDistance = Math.max(1, Math.min(this.maxDistance, s.distance));
+      if (instant) this.distance = this.targetDistance;
+    }
     if (s.azimuth !== undefined) this.azimuth = s.azimuth;
     if (s.elevation !== undefined) this.elevation = Math.max(-1.55, Math.min(1.55, s.elevation));
   }

@@ -144,7 +144,7 @@ export const DEFAULT_VIEW: ViewSettings = {
   spheres: false,
   bloom: true,
   starBrightness: 1,
-  ambient: 0.04,
+  ambient: 0.12,
   rotating: null,
   fov: 45,
 };

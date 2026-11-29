@@ -4,8 +4,8 @@ Every claim of accuracy in Astrolabe is backed by an automated test with an expl
 Run them with:
 
 ```bash
-npm test              # everything, about 4 minutes
-npm run test:fast     # skips the million-year runs, about 1.5 minutes
+npm test              # everything: 110 tests in 9 files, about 3–4 minutes
+npm run test:fast     # skips the three long-term runs
 npx tsx scripts/validation-report.ts   # prints the table of measured values below
 ```
 
@@ -92,12 +92,12 @@ with hundreds of bodies; IAS15 is the default whenever there are 96 bodies or fe
 | Merger: heat equals ½ μ v² at contact | −1e-6 / +2 % (contact is detected at a step boundary) | P9 |
 | Merger: energy ledger closes | 1e-9 of the kinetic energy | P9 |
 | A 10 m body at 50 km/s cannot tunnel through a 1 km target | must merge | P9 |
-| Elastic bounce: energy ledger, momentum | 1e-6, 1e-13 | P9 |
-| Fragmenting impact: mass, momentum, ledger | 1e-12, 1e-10, 1e-6 | P9 |
+| Elastic bounce: energy ledger, momentum | 1e-9, 1e-13 | P9 |
+| Fragmenting impact: mass, momentum, ledger | 1e-12, 1e-10, 1e-11 | P9 |
 | Free fall from 1 AU: time to contact vs analytic | 1e-3 | P10 |
 | Fluid Roche limit of the Moon | 18,300 – 18,500 km | P14 |
 | Moon 10 % outside the limit survives 20 orbits; 10 % inside is destroyed within one | exact | P14 |
-| Break-up: mass, momentum, energy ledger, angular-momentum ledger | 1e-12, 1e-9, 1e-5, 1e-9 | P14 |
+| Break-up: mass, momentum, energy ledger, angular-momentum ledger | 1e-12, 1e-9, 1e-12, 1e-9 | P14 |
 | Break-up takes about two free-fall times | between 1.5 and 3 | P14 |
 | Debris deep inside the limit shears into an arc and does not re-accrete | resultant length < 0.8; 16 fragments remain | P14 |
 | A fast plunge through the Roche zone does not disrupt | no event | P14 |

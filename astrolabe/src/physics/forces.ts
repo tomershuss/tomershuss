@@ -33,10 +33,10 @@ export interface ForceModel {
   gr: number;
   c2: number;
   /**
-   * Contact softening: when set, a pair closer than the sum of its radii attracts as two
-   * interpenetrating uniform spheres would (force ∝ separation, as inside a homogeneous sphere)
-   * instead of as two points. Only pairs that are allowed to overlap are affected — tidal fragments
-   * that cannot re-accrete, or bouncing bodies in the instant before the bounce is resolved.
+   * Contact softening: per-body radii, non-zero only for bodies that are allowed to overlap one
+   * another (tidal and collisional fragments, which cannot re-accrete inside a Roche zone). A pair
+   * in which both radii are non-zero attracts with a Plummer-softened force, epsilon = half the sum
+   * of the radii; every other pair keeps the exact point-mass force.
    */
   contactRadii: Float64Array | null;
 }
@@ -85,8 +85,13 @@ export function accelerations(
       for (let j = i + 1, j3 = i3 + 3; j < n; j++, j3 += 3) {
         const dx = x[j3] - xi, dy = x[j3 + 1] - yi, dz = x[j3 + 2] - zi;
         const r2 = dx * dx + dy * dy + dz * dz + eps2;
-        const rs = Ri + cr[j];
-        const s = r2 < rs * rs ? G / (rs * rs * rs) : G / (r2 * Math.sqrt(r2));
+        // Fragment pairs are Plummer-softened at half the sum of their radii. Unlike a force that
+        // switches form at the touching distance, this is smooth everywhere, so the high-order
+        // integrator keeps its accuracy while fragments slide through one another.
+        const Rj = cr[j];
+        const rs = Ri > 0 && Rj > 0 ? Ri + Rj : 0;
+        const q2 = r2 + 0.25 * rs * rs;
+        const s = G / (q2 * Math.sqrt(q2));
         const mj = m[j];
         const sj = s * mj, si = s * mi;
         a[i3] += sj * dx; a[i3 + 1] += sj * dy; a[i3 + 2] += sj * dz;
@@ -261,9 +266,10 @@ export function potentialEnergy(n: number, m: Float64Array, x: Float64Array, v: 
       const r2 = dx * dx + dy * dy + dz * dz;
       let u: number;
       if (fm.contactRadii && fm.law === LAW_NEWTON) {
-        const rs = fm.contactRadii[i] + fm.contactRadii[j];
-        // Interior potential of overlapping uniform spheres, continuous with −G/r at r = rs.
-        u = r2 + fm.eps2 < rs * rs ? -mi * mj * fm.G * (3 * rs * rs - (r2 + fm.eps2)) / (2 * rs * rs * rs) : mi * mj * pairPotential(fm, r2);
+        const ci = fm.contactRadii[i], cj = fm.contactRadii[j];
+        const rs = ci > 0 && cj > 0 ? ci + cj : 0;
+        // Plummer potential matching the softened fragment–fragment force.
+        u = -mi * mj * fm.G / Math.sqrt(r2 + fm.eps2 + 0.25 * rs * rs);
       } else {
         u = mi * mj * pairPotential(fm, r2);
       }

@@ -24,6 +24,8 @@ interface Trail {
   hasPrev: boolean;
   /** Frames left during which the trail is hidden because motion per frame is too coarse. */
   suspended: number;
+  /** Angle moved per physics frame when sampling is coarse (rad); 0 when the trail is finely sampled. */
+  stepAng: number;
   seen: number;
 }
 
@@ -126,7 +128,7 @@ export class TrailsLayer implements Layer {
       const cap = this.capFor(ctx, i);
       let t = this.trails.get(body.id);
       if (!t || t.cap !== cap) {
-        const nt: Trail = { id: body.id, cap, buf: new Float64Array(cap * 3), head: 0, count: 0, refId: -2, lx: 0, ly: 0, lz: 0, px: 0, py: 0, pz: 0, hasPrev: false, suspended: 0, seen: 0 };
+        const nt: Trail = { id: body.id, cap, buf: new Float64Array(cap * 3), head: 0, count: 0, refId: -2, lx: 0, ly: 0, lz: 0, px: 0, py: 0, pz: 0, hasPrev: false, suspended: 0, stepAng: 0, seen: 0 };
         if (t) {
           // Keep the most recent points when the length setting changes.
           const keep = Math.min(t.count, cap);
@@ -160,6 +162,13 @@ export class TrailsLayer implements Layer {
           if (moved > 1e-6 * (r + 1)) { t.count = 0; t.head = 0; }
         } else if (ri >= 0 && moved > ALIAS * r) {
           t.suspended = 24; t.count = 0; t.head = 0;
+        }
+        // Coarse sampling (several degrees of orbit per physics frame): successive laps would be
+        // drawn as different polygons and pile up into a thick band. Remember the angular step so
+        // the trail can be limited to a single lap while that lasts.
+        if (!frozen && ri >= 0 && r > 0) t.stepAng = moved > 1.5 * STEP * r ? moved / r : 0;
+        if (frozen || (ri >= 0 && moved > ALIAS * r)) {
+          // handled above
         } else if (t.suspended > 0) {
           if (ri < 0 || moved < 0.4 * r) t.suspended--;
         }
@@ -202,8 +211,13 @@ export class TrailsLayer implements Layer {
       let rx = 0, ry = 0, rz = 0;
       if (ri >= 0) { rx = P[ri * 3]; ry = P[ri * 3 + 1]; rz = P[ri * 3 + 2]; }
       const i3 = i * 3;
-      const [cr, cg, cb] = linearColor(body.color);
-      const n = t.count;
+      let [cr, cg, cb] = linearColor(body.color);
+      // Keep trails below the bloom threshold: a bundle of near-white trails (icy moons) would
+      // otherwise glow into thick bars when it passes close to the camera.
+      const peak = Math.max(cr, cg, cb);
+      if (peak > 0.62) { const f = 0.62 / peak; cr *= f; cg *= f; cb *= f; }
+      let n = t.count;
+      if (t.stepAng > 0) n = Math.max(2, Math.min(n, Math.floor(0.9 * 2 * Math.PI / t.stepAng)));
       const base = batch.alloc(n + 1);
       const amp = (body.gen > 0 ? 0.45 : 0.85) * fade * hi;
       const start = (t.head - n + t.cap) % t.cap;

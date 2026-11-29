@@ -102,6 +102,7 @@ export class Simulation implements Core {
   private accFresh = false;
   private lowEvents = 0;
   private srcScratch = new Int32Array(0);
+  private contactR = new Float64Array(0);
 
   constructor(u?: UniverseState) {
     this.cfg = { ...DEFAULT_CONFIG };
@@ -121,7 +122,7 @@ export class Simulation implements Core {
     this.m = g1(this.m); this.R = g1(this.R);
     this.x = g3(this.x); this.v = g3(this.v); this.a = g3(this.a);
     this.cap = ncap;
-    if (this.fm?.contactRadii) this.fm.contactRadii = this.R;
+    if (this.fm?.contactRadii) this.refreshForceModel();
   }
 
   load(u: UniverseState): void {
@@ -324,11 +325,19 @@ export class Simulation implements Core {
 
   refreshForceModel(): void {
     const base = this.baseIntegrator();
-    // Contact softening is needed only while bodies are allowed to overlap: tidal or collisional
-    // fragments (which may not re-accrete inside a Roche zone) and bouncing bodies.
-    let overlap = this.cfg.collisions === 'bounce';
-    if (!overlap) for (let i = 0; i < this.n; i++) if (this.meta[i].gen > 0) { overlap = true; break; }
-    this.fm = makeForceModel(this.cfg, base === 'ias15' ? GR_1PN : GR_POTENTIAL, overlap ? this.R : null);
+    // Contact softening applies only between bodies that are allowed to overlap: tidal and
+    // collisional fragments, which may not re-accrete inside a Roche zone. Every other body keeps a
+    // contact radius of zero, so its attraction stays an exact point-mass force right up to the
+    // moment a collision is resolved (a kink in the force there would spoil the integrator's
+    // accuracy in exactly the step where the impact energy is measured).
+    let overlap = false;
+    if (this.contactR.length < this.cap) this.contactR = new Float64Array(this.cap);
+    for (let i = 0; i < this.n; i++) {
+      const frag = this.meta[i].gen > 0;
+      this.contactR[i] = frag ? this.R[i] : 0;
+      if (frag) overlap = true;
+    }
+    this.fm = makeForceModel(this.cfg, base === 'ias15' ? GR_1PN : GR_POTENTIAL, overlap ? this.contactR : null);
   }
 
   /** Deterministic pseudo-random numbers in [0, 1) (mulberry32) for debris generation. */

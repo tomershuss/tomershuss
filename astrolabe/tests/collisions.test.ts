@@ -11,7 +11,8 @@ import { keplerPeriod, norm } from './helpers';
 const TOL_MASS = 1e-14;
 const TOL_MOMENTUM = 1e-13;
 const TOL_INELASTIC_ENERGY = 1e-6;     // kinetic energy lost vs analytic ½ μ v_rel² at contact
-const TOL_ELASTIC_ENERGY = 1e-6;
+const TOL_ELASTIC_ENERGY = 1e-9;
+const TOL_ROCHE_LEDGER = 1e-12;
 const TOL_P10_FREE_FALL = 1e-3;        // 0.1 %
 
 /** Two bodies approaching head-on along x in empty space. */
@@ -65,8 +66,6 @@ describe('P9 collisions', () => {
     expect(sim.n).toBe(2);
     // They have separated again and are moving apart.
     expect(sim.v[3] - sim.v[0]).toBeGreaterThan(0);
-    // The bodies interpenetrate slightly during the step in which contact is detected; the ledger
-    // closes to the accuracy with which that step is integrated.
     expect(Math.abs((d1.energy + d1.eventEnergy - d0.energy) / d0.kinetic)).toBeLessThan(TOL_ELASTIC_ENERGY);
     expect(sim.dissipated).toBe(0);
     expect(Math.abs(d1.momentum[0] / d0.momentum[0] - 1)).toBeLessThan(TOL_MOMENTUM);
@@ -103,7 +102,7 @@ describe('P9 collisions', () => {
     expect(ejected).toBeGreaterThan(0.05);
     expect(ejected).toBeLessThan(0.95);
     // Energy ledger closes, and fragments do not carry more kinetic energy than the impact supplied.
-    expect(Math.abs((d1.energy + d1.eventEnergy - d0.energy) / d0.energy)).toBeLessThan(1e-6);
+    expect(Math.abs((d1.energy + d1.eventEnergy - d0.energy) / d0.energy)).toBeLessThan(1e-11);
     expect(sim.dissipated).toBeGreaterThan(0);
   });
 });
@@ -172,8 +171,8 @@ describe('P14 tidal (Roche) disruption', () => {
     expect(norm(d1.momentum) / (M_MOON * 4000)).toBeLessThan(1e-9);
     // The energy and angular-momentum ledgers stay closed through the break-up.
     // Overlapping fragments interact through a contact-softened force with a kink at touching
-    // distance, which limits how accurately the following steps are integrated: 1e-5, not round-off.
-    expect(Math.abs((d1.energy + d1.eventEnergy - d0.energy) / d0.energy)).toBeLessThan(1e-5);
+    // distance, which costs the integrator nothing measurable: the ledger closes at round-off level.
+    expect(Math.abs((d1.energy + d1.eventEnergy - d0.energy) / d0.energy)).toBeLessThan(TOL_ROCHE_LEDGER);
     const L0 = norm(d0.angularMomentum);
     expect(norm([0, 1, 2].map((k) => d1.angularMomentum[k] + d1.eventAngularMomentum[k] - d0.angularMomentum[k])) / L0).toBeLessThan(1e-9);
   });

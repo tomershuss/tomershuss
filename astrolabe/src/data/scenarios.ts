@@ -120,7 +120,7 @@ function collisionUniverse(kind: 'oblique' | 'headon' | 'theia'): UniverseState 
   const titles = { oblique: 'Two Earths collide', headon: 'Head-on at twice escape speed', theia: 'Giant impact: Theia meets Earth' };
   return b.build(titles[kind], { collisions: 'fragment', debrisParticles: 900, rocheFragments: 14 }, {
     scenarioId: 'planet-collision',
-    view: { focus: 'Gaia', select: 'Gaia', distance: 5.2e8, elevation: 0.45, azimuth: -1.9, rate: 900, scaleMode: 'true', trails: true, charts: ['energyparts', `distance:Gaia:${name2}`] },
+    view: { focus: 'Gaia', select: 'Gaia', distance: 5.2e8, elevation: 0.45, azimuth: -1.9, rate: 1500, scaleMode: 'true', trails: true, charts: ['energyparts', `distance:Gaia:${name2}`] },
   });
 }
 

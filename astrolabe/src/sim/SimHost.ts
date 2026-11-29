@@ -302,7 +302,12 @@ export class SimHost {
       if (cur < 0) {
         if (prevName) sim.pushEvent({ type: 'unbound', time: sim.time, message: `${mt.name} is no longer bound to ${prevName}: it is on an escape trajectory`, bodyIds: [mt.id], pos });
       } else {
-        sim.pushEvent({ type: 'capture', time: sim.time, message: prevName ? `${mt.name} left ${prevName} and is now bound to ${curName}` : `${mt.name} was captured by ${curName}`, bodyIds: [mt.id, cur], pos });
+        // The heaviest body cannot be "captured" by a lighter one: the two have become a binary.
+        let heaviest = true;
+        for (let q = 0; q < sim.n; q++) if (sim.m[q] > sim.m[i]) { heaviest = false; break; }
+        const message = heaviest ? `${mt.name} and ${curName} now form a bound pair`
+          : prevName ? `${mt.name} left ${prevName} and is now bound to ${curName}` : `${mt.name} was captured by ${curName}`;
+        sim.pushEvent({ type: 'capture', time: sim.time, message, bodyIds: [mt.id, cur], pos });
       }
       rec.primary = cur; rec.name = curName; rec.count = 0;
     }

@@ -133,8 +133,10 @@ stretching everywhere inside the limit. From then on the motion is ordinary N-bo
 arc and ring that form are produced by differential rotation, not scripted.
 
 Fragments inside the same Roche zone do not merge with each other; outside it they can re-accrete
-into moonlets, and a re-accreted clump that wanders back inside is pulled apart again. Overlapping
-fragments attract as interpenetrating uniform spheres (force ∝ separation) rather than as points.
+into moonlets, and a re-accreted clump that wanders back inside is pulled apart again. Fragments
+attract one another with a Plummer-softened force (ε = half the sum of their radii), which stays
+finite and smooth while they overlap; their attraction to every other body is the exact point-mass
+force.
 
 The inspector also reports the tidal acceleration 2GMr/d³ across a body and its Hill radius.
 Not modelled: tidal dissipation, orbital migration, spin, heating.

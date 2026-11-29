@@ -51,6 +51,7 @@ export class Renderer {
   private radScratch = new Float64Array(0);
   private fitOnFocus = false;
   private shiftX = 0;
+  private lastFocusRadius = 0;
   private shiftY = 0;
 
   constructor(canvas: HTMLCanvasElement, client: SimClient, store: Store, opts: RendererOptions = {}) {
@@ -178,6 +179,7 @@ export class Renderer {
 
   private onFreshUniverse(): void {
     this.rig.cancelTransition();
+    this.rig.minDistance = 10;
     this.haveFocusPos = false;
     this.rotatingKey = '';
     const view = this.ctx.client.structure?.view;
@@ -223,11 +225,14 @@ export class Renderer {
   private frame(): void {
     const ctx = this.ctx;
     const nowMs = performance.now();
-    const wallDt = Math.min((nowMs - this.lastWall) / 1000, 0.1);
+    const rawDt = (nowMs - this.lastWall) / 1000;
+    // Animation time step: capped so a stall does not make the camera jump, but generously, so that
+    // glides still take about their nominal time on a slow machine.
+    const wallDt = Math.min(rawDt, 0.25);
     this.lastWall = nowMs;
     ctx.wallDt = wallDt; ctx.wallTime += wallDt; ctx.frameCount++;
     ctx.app = ctx.store.getState();
-    this.fpsFrames++; this.fpsTime += wallDt;
+    this.fpsFrames++; this.fpsTime += rawDt; // real elapsed time: the read-out must not flatter slow frames
     if (this.fpsTime >= 0.5) { this.fps = this.fpsFrames / this.fpsTime; this.fpsFrames = 0; this.fpsTime = 0; }
 
     const sample = ctx.client.sample(nowMs);
@@ -335,7 +340,11 @@ export class Renderer {
         // Prefer massive bodies: weight distance by a mild penalty for negligible mass.
         if (d < bd) { bd = d; best = i; }
       }
-      if (best >= 0) { fi = best; ctx.store.getState().set({ focusId: ctx.bodies[best].id }); this.focusIndexId = ctx.bodies[best].id; }
+      // …but only if something really is there (a merger survivor, a fragment). If the nearest body
+      // is far away the focus was simply removed — e.g. the Sun deleted — and chasing whichever
+      // planet happened to be closest would be arbitrary: fall back to the heaviest body instead.
+      if (best >= 0 && Math.sqrt(bd) > 30 * (this.lastFocusRadius + ctx.bodies[best].radius)) best = this.heaviest();
+      if (best >= 0) { fi = best; ctx.store.getState().set({ focusId: ctx.bodies[best].id }); }
     }
     if (fi < 0) fi = this.heaviest();
     const fx = fi >= 0 ? ctx.pos[fi * 3] : 0, fy = fi >= 0 ? ctx.pos[fi * 3 + 1] : 0, fz = fi >= 0 ? ctx.pos[fi * 3 + 2] : 0;
@@ -348,6 +357,7 @@ export class Renderer {
     this.haveFocusPos = true;
     if (fi >= 0) {
       const R = ctx.bodies[fi].radius;
+      this.lastFocusRadius = R;
       this.rig.minDistance = Math.max(R * 1.03, 10);
       if (this.fitOnFocus) { this.fitOnFocus = false; this.rig.setState({ distance: Math.max(R * 6, 100) }); }
     }

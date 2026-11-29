@@ -19,7 +19,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` des
 - [x] Simulation orchestration, events, serialisation
 
 ## 3. Validation suite
-- [x] P1–P15 covered; 136 tests in 9 files; tolerances listed in docs/VALIDATION.md
+- [x] P1–P15 covered; 110 tests in 9 files (107 fast + 3 long-term); tolerances listed in docs/VALIDATION.md
 - [!] P7 revised: outer planets at the automatic Wisdom–Holman step reach 3e-6, not 1e-7 (1e-7 needs a
       20-day step). The plan and the test now state what is actually achieved.
 
@@ -100,13 +100,36 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` des
   point-mass singularity instead of poisoning the run; empty, single-body and G = 0 universes tested.
 - Worker-host test suite added (pacing, rewind, reset, edits, prediction, save/load).
 
+### Follow-up pass — loose ends, full visual pass, tools
+- Full suite re-run: 110 tests in 9 files, all passing (the earlier "136" was a miscount).
+- Roche energy ledger: the 1.6e-6 gap was a real defect, not integration noise. Contact softening was
+  applied to every pair once fragments existed, so a fragment falling into Earth crossed a kink in
+  the force law in the very step whose energy was booked as the impact. Softening is now applied
+  only between fragment pairs, and is a smooth Plummer form instead of a force that switches at
+  the touching distance. The ledger now closes to 1e-15 through a whole break-up; test tolerances
+  tightened from 1e-5 to 1e-12 (break-up), 1e-6 to 1e-11 (fragmenting impact) and 1e-6 to 1e-9
+  (elastic bounce).
+- "Small Earth" frame: a camera bug. A new scene's camera distance was clamped against the minimum
+  distance of the previously focused body, so loading a close-up scene after one focused on the Sun
+  framed it from 717,000 km instead of 150,000 km. Fixed.
+- Visual pass: all 19 scenarios, before and after each action (35 shots), no render or console
+  errors. Fixes that came out of it: overlapping laps of coarsely sampled moon trails drew as thick
+  bars (now limited to one lap); trail colours kept below the bloom threshold; Saturn's rings
+  brightened; default night-side fill raised; when the focused body is deleted the camera goes to
+  the heaviest body instead of whichever planet was nearest; "Sun was captured by Jupiter" reworded
+  ("now form a bound pair"); collision scenario runs faster so impacts arrive in ~10 s.
+- Camera glides ran in slow motion below 10 fps (animation step capped at 0.1 s); cap raised.
+- The FPS read-out was computed from the capped step and could never show less than 10. It now uses
+  real elapsed time. Under the software renderer used here it reads 1–10 fps depending on the view.
+- Launch, Escape-cancel, move, click-select, double-click-focus and "place in orbit" verified in the
+  full application with real mouse and keyboard input (`scripts/app-tools.cjs`).
+
 ### Open items (not done)
-- Frame rate on a real GPU is unmeasured: all rendering checks used a software renderer at ~10 fps.
-- Not visually re-checked after the last camera changes: atmosphere seen from inside on Titan,
-  black-hole glow at small sizes, lava fragments at close range, eclipse shadows on planets,
-  Jupiter-as-star and Sun-vanishes after the action.
-- Saturn's rings are somewhat dim on the lit side; default night-side fill light is low.
-- The launch and move tools were exercised by script in the overlay harness, not in the full app.
-- File export, import and screenshot download need a normal browser context; hosts that sandbox
-  downloads will ignore them.
+- Frame rate on a real GPU is still unmeasured. The software renderer manages about 1 fps on a
+  planet close-up and up to 10 fps at system scale, which says little about real hardware.
+- Not looked at closely: atmosphere seen from inside on Titan, eclipse shadows falling on planets.
+- The planet-formation scene labels its 14 heaviest embryos by their "Planetesimal N" names, which
+  is cluttered and not informative.
+- File export, import and screenshot download need a normal browser context; the hosted artifact's
+  sandbox ignores them (they work from `npm run dev` or any static host).
 - Phone-width layout is not designed (desktop first).

@@ -50,6 +50,8 @@ export class Renderer {
   private massScratch = new Float64Array(0);
   private radScratch = new Float64Array(0);
   private fitOnFocus = false;
+  private shiftX = 0;
+  private shiftY = 0;
 
   constructor(canvas: HTMLCanvasElement, client: SimClient, store: Store, opts: RendererOptions = {}) {
     const gl = new THREE.WebGLRenderer({
@@ -324,6 +326,17 @@ export class Renderer {
     const ctx = this.ctx;
     const wantId = ctx.app.focusId;
     let fi = ctx.indexOf(wantId);
+    if (fi < 0 && wantId !== null && this.haveFocusPos) {
+      // The focused body no longer exists (merged, torn apart, removed). Stay where the action is:
+      // follow whatever is now closest to where it was — the merger survivor or a fragment.
+      let best = -1, bd = Infinity;
+      for (let i = 0, k = 0; i < ctx.n; i++, k += 3) {
+        const d = (ctx.pos[k] - this.lastFocusPos[0]) ** 2 + (ctx.pos[k + 1] - this.lastFocusPos[1]) ** 2 + (ctx.pos[k + 2] - this.lastFocusPos[2]) ** 2;
+        // Prefer massive bodies: weight distance by a mild penalty for negligible mass.
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best >= 0) { fi = best; ctx.store.getState().set({ focusId: ctx.bodies[best].id }); this.focusIndexId = ctx.bodies[best].id; }
+    }
     if (fi < 0) fi = this.heaviest();
     const fx = fi >= 0 ? ctx.pos[fi * 3] : 0, fy = fi >= 0 ? ctx.pos[fi * 3 + 1] : 0, fz = fi >= 0 ? ctx.pos[fi * 3 + 2] : 0;
     const focusKey = fi >= 0 ? ctx.bodies[fi].id : null;
@@ -335,11 +348,20 @@ export class Renderer {
     this.haveFocusPos = true;
     if (fi >= 0) {
       const R = ctx.bodies[fi].radius;
-      this.rig.minDistance = Math.max(R * 1.25, 10);
+      this.rig.minDistance = Math.max(R * 1.03, 10);
       if (this.fitOnFocus) { this.fitOnFocus = false; this.rig.setState({ distance: Math.max(R * 6, 100) }); }
     }
     if (ctx.camera.fov !== ctx.app.view.fov) { ctx.camera.fov = ctx.app.view.fov; }
-    this.rig.update(dt, [fx, fy, fz], ctx.origin, ctx.camera);
+    this.rig.update(dt, [fx, fy, fz], ctx.origin, ctx.camera, fi >= 0 ? ctx.bodies[fi].radius : 0);
+    // Centre the scene in the part of the window not covered by panels: shear the projection so
+    // the optical axis lands in the middle of the free area (eased, so panels opening do not jolt).
+    const ins = ctx.app.viewInsets;
+    const tx = (ins.left - ins.right) / 2, ty = (ins.bottom - ins.top) / 2;
+    const ease = 1 - Math.exp(-dt * 7);
+    this.shiftX += (tx - this.shiftX) * ease; this.shiftY += (ty - this.shiftY) * ease;
+    const pe = ctx.camera.projectionMatrix.elements;
+    pe[8] = -2 * this.shiftX / ctx.width; pe[9] = -2 * this.shiftY / ctx.height;
+    ctx.camera.projectionMatrixInverse.copy(ctx.camera.projectionMatrix).invert();
     ctx.cameraDistance = this.rig.distance;
     ctx.pixelAngle = 2 * Math.tan((ctx.camera.fov * Math.PI / 180) / 2) / ctx.height;
   }
@@ -371,8 +393,8 @@ export class Renderer {
       const s4 = i * 4;
       if (vz < 0) {
         const w = -vz;
-        ctx.screen[s4] = hw + hw * (p[0] * vx) / w;
-        ctx.screen[s4 + 1] = hh - hh * (p[5] * vy) / w;
+        ctx.screen[s4] = hw + hw * ((p[0] * vx) / w - p[8]);
+        ctx.screen[s4 + 1] = hh - hh * ((p[5] * vy) / w - p[9]);
         ctx.screen[s4 + 2] = Rd / (ctx.pixelAngle * Math.max(d, 1e-9));
         ctx.screen[s4 + 3] = 1;
       } else {

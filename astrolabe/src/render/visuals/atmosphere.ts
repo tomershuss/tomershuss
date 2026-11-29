@@ -72,7 +72,7 @@ void main() {
       float ch = cz > 0.0 ? 1.0 / (cz + 0.12) : 8.3 + 22.0 * (-cz);
       float odS = dens * uH * ch;
       float ts = exp(-odS * k * 0.5);
-      vec3 sc = mix(uSunset, uColor, pow(ts, 0.55));
+      vec3 sc = mix(uSunset, uColor, clamp(pow(ts, 0.4) * 1.25, 0.0, 1.0));
       float mu = dot(rd, uLightDir[l]);
       float phase = 0.6 * (1.0 + mu * mu) + 0.55 * pow(max(mu, 0.0), 12.0) * (1.0 - ts);
       acc += sc * uLightCol[l] * (dens * ds * tv * ts * lit * phase);

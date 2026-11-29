@@ -219,8 +219,8 @@ void surface(vec3 p, vec3 n, out Surf s) {
   ice = max(ice, mount * smoothstep(0.5, 0.95, alat + 0.25 * n2) * 0.8);
   land = mix(land, vec3(0.86, 0.89, 0.93), clamp(ice, 0.0, 1.0));
   // --- ocean ---
-  vec3 deep = vec3(0.006, 0.028, 0.085), shelf = vec3(0.015, 0.11, 0.17);
-  vec3 sea = mix(deep, shelf, smoothstep(0.16, 0.46, interior)) * (0.9 + 0.2 * n1);
+  vec3 deep = vec3(0.005, 0.026, 0.085), shelf = vec3(0.01, 0.075, 0.15);
+  vec3 sea = mix(deep, shelf, smoothstep(0.3, 0.5, interior)) * (0.9 + 0.2 * n1);
   float seaIce = smoothstep(1.3, 1.38, lat + 0.07 * n2) + smoothstep(1.16, 1.24, -lat + 0.06 * n2);
   sea = mix(sea, vec3(0.8, 0.85, 0.9), clamp(seaIce, 0.0, 1.0));
   vec3 col = mix(sea, land, landMask);

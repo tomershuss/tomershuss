@@ -117,6 +117,8 @@ export interface AppState {
   view: ViewSettings;
   tool: Tool;
   launch: LaunchSettings;
+  /** Pixels of the window covered by panels on each side; the camera centres the scene in what is left. */
+  viewInsets: { left: number; right: number; top: number; bottom: number };
 
   set: (patch: Partial<AppState>) => void;
   setView: (patch: Partial<ViewSettings>) => void;
@@ -180,6 +182,7 @@ export const useStore = create<AppState>()(subscribeWithSelector((set) => ({
     speedPerPixel: 100,
     relative: true,
   },
+  viewInsets: { left: 0, right: 0, top: 0, bottom: 0 },
   set: (patch) => set(patch),
   setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
   setUnits: (patch) => set((s) => ({ units: { ...s.units, ...patch } })),

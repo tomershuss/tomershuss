@@ -87,7 +87,10 @@ This removes jitter from 1 km above a surface out to thousands of AU.
 - P5 Full solar system (planets + major moons), 100 yr: |ΔE/E| < 1e-10 (IAS15), < 1e-6 (leapfrog);
   angular momentum relative error < 1e-11.
 - P6 Linear momentum conserved to round-off in every integrator (centre of mass drift < 1 m over 100 yr).
-- P7 Wisdom–Holman outer solar system 1 Myr: |ΔE/E| < 1e-7, no secular trend larger than the oscillation.
+- P7 Wisdom–Holman, no secular energy trend larger than the oscillation: all eight planets over 100 kyr
+  |ΔE/E| < 1e-7; outer planets over 1 Myr < 5e-6 at the automatic step and < 1e-7 with a 20-day step.
+  (Revised after measurement: the first draft asked 1e-7 at the automatic step for the outer planets,
+  which a 25-steps-per-Jupiter-orbit mapping cannot deliver.)
 - P8 Escape velocity: a body launched at 0.999 v_esc returns, at 1.001 v_esc it does not; v∞ matches
   the vis-viva prediction to 1e-6.
 - P9 Collisions: merger conserves mass and momentum to round-off; kinetic energy loss matches the

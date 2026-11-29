@@ -273,3 +273,58 @@ describe('Regression: IAS15 under frame-paced stepping with coarse timers', () =
     expect(worst).toBeLessThan(1e-13);
   }, 120_000);
 });
+
+describe('Robustness', () => {
+  it('Wisdom–Holman is time-reversible: 200 years forward and back', async () => {
+    const { buildSolarSystem } = await import('../src/data/solarSystem');
+    const sim = new Simulation(buildSolarSystem({ moons: false, dwarfs: false, comets: false, belt: 0, trojans: 0 }).build('wh', { integrator: 'wh' }));
+    const x0 = Array.from(sim.x.subarray(0, sim.n * 3));
+    sim.advance(200 * YEAR);
+    const t = sim.time;
+    sim.advance(-t);
+    if (sim.time !== 0) sim.advance(-sim.time, { exact: true });
+    let worst = 0;
+    for (let i = 0; i < sim.n; i++) worst = Math.max(worst, Math.hypot(sim.x[i * 3] - x0[i * 3], sim.x[i * 3 + 1] - x0[i * 3 + 1], sim.x[i * 3 + 2] - x0[i * 3 + 2]) / AU);
+    expect(sim.active).toBe('wh');
+    expect(worst).toBeLessThan(1e-8);
+  });
+
+  it('rejects non-finite edits and separates coincident bodies', () => {
+    const sim = twoBody({ e: 0.1 });
+    const id = sim.meta[1].id;
+    const before = sim.x[3];
+    sim.updateBody(id, { pos: [NaN, 0, 0], mass: -5, radius: 0 });
+    expect(sim.x[3]).toBe(before);
+    expect(sim.m[1]).toBe(M_EARTH);
+    expect(sim.addBody({ name: 'bad', kind: 'planet', mass: NaN, radius: 1, color: '#fff', pos: [0, 0, 0], vel: [0, 0, 0] })).toBe(-1);
+    const twin = sim.addBody({ name: 'twin', kind: 'planet', mass: M_EARTH, radius: 6e6, color: '#fff', pos: [sim.x[3], sim.x[4], sim.x[5]], vel: [sim.v[3], sim.v[4], sim.v[5]] });
+    expect(twin).toBeGreaterThan(0);
+    sim.advance(3600, { exact: true });
+    for (let k = 0; k < sim.n * 3; k++) expect(Number.isFinite(sim.x[k])).toBe(true);
+  });
+
+  it('a universe that loses all its bodies, or has one body, or has G = 0, keeps running', () => {
+    const sim = twoBody({ e: 0 });
+    sim.setConfig({ G: 0 });
+    const v0 = [sim.v[3], sim.v[4]];
+    sim.advance(10 * DAY, { exact: true });
+    expect(sim.v[3]).toBe(v0[0]); expect(sim.v[4]).toBe(v0[1]);       // straight line: no force
+    sim.removeBody(sim.meta[1].id);
+    expect(sim.advance(DAY, { exact: true })).toBe(DAY);
+    sim.removeBody(sim.meta[0].id);
+    expect(sim.n).toBe(0);
+    expect(sim.advance(DAY)).toBe(0);
+    expect(Number.isFinite(sim.diagnostics().energy)).toBe(true);
+  });
+
+  it('point masses with collisions off that meet head-on do not poison the simulation with NaN', () => {
+    const b = new UniverseBuilder();
+    b.add({ name: 'A', kind: 'planet', mass: M_EARTH, radius: 6e6, color: '#fff', pos: [-1e8, 0, 0], vel: [0, 0, 0] });
+    b.add({ name: 'B', kind: 'planet', mass: M_EARTH, radius: 6e6, color: '#fff', pos: [1e8, 0, 0], vel: [0, 0, 0] });
+    b.add({ name: 'C', kind: 'planet', mass: M_EARTH, radius: 6e6, color: '#fff', pos: [0, 5e10, 0], vel: [0, 0, 0] });
+    const sim = new Simulation(b.build('singular', { integrator: 'leapfrog', collisions: 'none', roche: false }));
+    sim.advance(5 * DAY, { deadline: performance.now() + 4000 });
+    for (let k = 0; k < sim.n * 3; k++) { expect(Number.isFinite(sim.x[k])).toBe(true); expect(Number.isFinite(sim.v[k])).toBe(true); }
+    expect(sim.n).toBeGreaterThanOrEqual(1);
+  });
+});

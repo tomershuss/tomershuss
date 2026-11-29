@@ -32,14 +32,14 @@ const P: Record<string, Preset> = {
   jupiter: { cls: 'GAS', pal: ['#8a5a3a', '#c9a27a', '#efe2c8', '#f7f1e4'], p1: [13, 1.25, 1.0, 1.0], p2: [0.0, 0.35, 0.5, 1.0], spot: [-0.384, 1.0, 0.12, 1.0] },
   saturn: { cls: 'GAS', pal: ['#a98f5e', '#d6c08c', '#eadcae', '#f5ecc8'], p1: [16, 0.7, 0.45, 0.8], p2: [0.25, 0.25, 0.15, 0.6] },
   uranus: { cls: 'GAS', pal: ['#7fcfd6', '#a4e2e6', '#c3eef0', '#e2f8f8'], p1: [6, 0.35, 0.2, 0.4], p2: [0.6, 0.1, 0.05, 0.4] },
-  neptune: { cls: 'GAS', pal: ['#1f3fa8', '#3f66d9', '#6f93f0', '#dbe6ff'], p1: [8, 0.75, 0.6, 0.9], p2: [0.2, 0.25, 0.6, 0.9], spot: [-0.36, 2.4, 0.09, 0.7] },
+  neptune: { cls: 'GAS', pal: ['#1b3a9e', '#2f55cc', '#4f77e2', '#c9d8ff'], p1: [7, 0.5, 0.45, 0.9], p2: [0.3, 0.3, 0.3, 0.8], spot: [-0.36, 2.4, 0.09, 0.7] },
   venus: { cls: 'GAS', pal: ['#c9a964', '#e6cf96', '#f3e6bf', '#fbf5df'], p1: [4, 0.55, 1.6, 1.2], p2: [0.25, 0.1, 0.0, 2.2] },
   titan: { cls: 'GAS', pal: ['#b6742a', '#d9983f', '#e8b05a', '#f0c070'], p1: [3, 0.3, 0.3, 0.3], p2: [0.75, 0.3, 0.0, 0.5] },
   gas: { cls: 'GAS', pal: ['#7a5a48', '#b99a7c', '#e3d2b6', '#f3ead8'], p1: [11, 1.0, 0.9, 1.0], p2: [0.05, 0.3, 0.4, 1.0] },
   // EARTH — p1: cloud cover, cloud drift, city lights
   earth: { cls: 'EARTH', pal: ['#000000', '#000000', '#000000', '#000000'], p1: [0.55, 0.004, 1.0, 0], p2: [0, 0, 0, 0] },
   // LAVA — p1: glow, crust coverage
-  lava: { cls: 'LAVA', pal: ['#000000', '#000000', '#000000', '#000000'], p1: [2.6, 0.55, 0, 0], p2: [0, 0, 0, 0] },
+  lava: { cls: 'LAVA', pal: ['#000000', '#000000', '#000000', '#000000'], p1: [1.7, 0.5, 0, 0], p2: [0, 0, 0, 0] },
   // METAL
   metal: { cls: 'METAL', pal: ['#2a2a2e', '#8c8f96', '#d9dce2', '#caa64a'], p1: [0, 0, 0, 0], p2: [0, 0, 0, 0] },
 };
@@ -96,6 +96,10 @@ export function surfaceParams(b: BodyInfo): SurfaceParams {
   const named = !['rocky', 'gas', 'ice', 'metal', 'lava'].includes(style);
   if (!named && style === 'gas') pal = GAS_PALETTES[Math.floor(seedUnit * GAS_PALETTES.length) % GAS_PALETTES.length];
   if (!named && style === 'rocky' && !v?.palette) pal = ROCKY_PALETTES[Math.floor(seedUnit * ROCKY_PALETTES.length) % ROCKY_PALETTES.length];
+  // Debris keeps the look of whatever it came from: derive its palette from the body colour.
+  if (b.kind === 'fragment' && style === 'rocky' && !v?.palette && /^#[0-9a-fA-F]{6}$/.test(b.color)) {
+    pal = [mix(b.color, '#000000', 0.74), mix(b.color, '#000000', 0.42), mix(b.color, '#ffffff', 0.05), mix(b.color, '#6b5d52', 0.5)];
+  }
   const up = v?.palette?.filter((c) => /^#[0-9a-fA-F]{6}$/.test(c));
   if (up && up.length >= 2) {
     // Palette overrides are given dark -> light; derive the accent from the body colour.

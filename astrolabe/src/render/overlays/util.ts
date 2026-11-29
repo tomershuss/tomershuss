@@ -22,8 +22,9 @@ export function project(ctx: RenderContext, x: number, y: number, z: number, out
   const vz = e[2] * sx + e[6] * sy + e[10] * sz + e[14];
   if (vz >= 0) return false;
   const w = -vz, hw = ctx.width / 2, hh = ctx.height / 2;
-  out[0] = hw + hw * (p[0] * vx) / w;
-  out[1] = hh - hh * (p[5] * vy) / w;
+  // p[8] and p[9] carry the off-centre shift the renderer applies to keep the scene clear of panels.
+  out[0] = hw + hw * ((p[0] * vx) / w - p[8]);
+  out[1] = hh - hh * ((p[5] * vy) / w - p[9]);
   return true;
 }
 

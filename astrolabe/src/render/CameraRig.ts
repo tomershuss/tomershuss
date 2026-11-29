@@ -32,6 +32,8 @@ export class CameraRig {
   private velAz = 0;
   private velEl = 0;
   private dragging = false;
+  /** 0 when looking at the body's centre, 1 when looking along its horizon (surface view). */
+  tilt = 0;
 
   state(): CameraState { return { distance: this.targetDistance, azimuth: this.azimuth, elevation: this.elevation }; }
 
@@ -72,7 +74,7 @@ export class CameraRig {
    * Advance animations and place the camera. `focus` is the focus body's view-frame position.
    * Writes the look-at point (metres) to `origin`.
    */
-  update(dt: number, focus: ArrayLike<number>, origin: Float64Array, camera: THREE.PerspectiveCamera): void {
+  update(dt: number, focus: ArrayLike<number>, origin: Float64Array, camera: THREE.PerspectiveCamera, focusRadius = 0): void {
     if (this.transT < 1) {
       this.transT = Math.min(1, this.transT + dt / this.transDuration);
       const k = 1 - ease(this.transT);
@@ -93,7 +95,24 @@ export class CameraRig {
     const r = this.distance * SCALE;
     camera.position.set(r * ce * Math.cos(this.azimuth), r * ce * Math.sin(this.azimuth), r * se);
     camera.up.set(0, 0, 1);
-    camera.lookAt(0, 0, 0);
+    // Surface view: within ~2.5 radii of the focus body the gaze lifts from the body's centre
+    // toward its horizon, so skimming low over a planet shows the limb, the atmosphere and the sky
+    // instead of a wall of ground. Higher up the camera looks at the centre as usual.
+    let lx = 0, ly = 0, lz = 0;
+    this.tilt = 0;
+    if (focusRadius > 0) {
+      const alt = this.distance / focusRadius;
+      const t = 1 - Math.max(0, Math.min(1, (alt - 1.06) / (2.5 - 1.06)));
+      if (t > 0 && alt > 1) {
+        const k = t * t * (3 - 2 * t);
+        const limb = alt / Math.sqrt(alt * alt - 1);          // tangent-plane offset that hits the horizon
+        const sft = k * Math.min(limb * 0.88, 7) * focusRadius * SCALE;
+        // Local "up" on screen: the direction of increasing elevation.
+        lx = -se * Math.cos(this.azimuth) * sft; ly = -se * Math.sin(this.azimuth) * sft; lz = ce * sft;
+        this.tilt = k;
+      }
+    }
+    camera.lookAt(lx, ly, lz);
     camera.near = Math.max(r * 2e-4, 1e-7);
     camera.far = 1e13;
     camera.updateProjectionMatrix();

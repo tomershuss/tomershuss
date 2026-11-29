@@ -45,7 +45,7 @@ export class SimHost {
   private particleVersionSent = -1;
   private accScratch = new Float64Array(0);
   private accAge = 0;
-  private boundTo = new Map<number, { primary: number; pending: number; count: number }>();
+  private boundTo = new Map<number, { primary: number; name: string | null; pending: number; count: number }>();
   /** Milliseconds of physics per tick. */
   budget = 10;
 
@@ -277,21 +277,34 @@ export class SimHost {
       const p = findPrimaryIndex(sim, G, i);
       const cur = p.bound && p.index >= 0 ? sim.meta[p.index].id : -1;
       const rec = this.boundTo.get(mt.id);
-      if (!rec) { this.boundTo.set(mt.id, { primary: cur, pending: cur, count: 0 }); continue; }
+      const curName = cur >= 0 ? sim.meta[p.index].name : null;
+      if (!rec) { this.boundTo.set(mt.id, { primary: cur, name: curName, pending: cur, count: 0 }); continue; }
       if (cur === rec.primary) { rec.pending = cur; rec.count = 0; continue; }
       if (cur !== rec.pending) { rec.pending = cur; rec.count = 1; continue; }
       if (++rec.count < 3) continue;
-      const prevIdx = rec.primary >= 0 ? sim.indexOf(rec.primary) : -1;
-      const prevName = prevIdx >= 0 ? sim.meta[prevIdx].name : null;
+      // The previous primary may no longer exist (removed or merged); its name was remembered.
+      const prevName = rec.primary >= 0 ? rec.name : null;
+      // Swapping allegiance between the members of a bound pair of comparable mass (a planet around
+      // a binary star, stars in a triple) is bookkeeping, not an event worth announcing.
+      if (cur >= 0 && rec.primary >= 0) {
+        const a = sim.indexOf(rec.primary), b = p.index;
+        if (a >= 0 && b >= 0 && a !== b) {
+          const ratio = Math.min(sim.m[a], sim.m[b]) / Math.max(sim.m[a], sim.m[b]);
+          const a3 = a * 3, b3 = b * 3;
+          const dx = sim.x[a3] - sim.x[b3], dy = sim.x[a3 + 1] - sim.x[b3 + 1], dz = sim.x[a3 + 2] - sim.x[b3 + 2];
+          const wx = sim.v[a3] - sim.v[b3], wy = sim.v[a3 + 1] - sim.v[b3 + 1], wz = sim.v[a3 + 2] - sim.v[b3 + 2];
+          const en = 0.5 * (wx * wx + wy * wy + wz * wz) - G * (sim.m[a] + sim.m[b]) / Math.hypot(dx, dy, dz);
+          if (ratio > 0.05 && en < 0) { rec.primary = cur; rec.name = curName; rec.count = 0; continue; }
+        }
+      }
       const k = i * 3;
       const pos: [number, number, number] = [sim.x[k], sim.x[k + 1], sim.x[k + 2]];
       if (cur < 0) {
         if (prevName) sim.pushEvent({ type: 'unbound', time: sim.time, message: `${mt.name} is no longer bound to ${prevName}: it is on an escape trajectory`, bodyIds: [mt.id], pos });
       } else {
-        const curName = sim.meta[sim.indexOf(cur)].name;
         sim.pushEvent({ type: 'capture', time: sim.time, message: prevName ? `${mt.name} left ${prevName} and is now bound to ${curName}` : `${mt.name} was captured by ${curName}`, bodyIds: [mt.id, cur], pos });
       }
-      rec.primary = cur; rec.count = 0;
+      rec.primary = cur; rec.name = curName; rec.count = 0;
     }
     for (const id of this.boundTo.keys()) if (!seen.has(id)) this.boundTo.delete(id);
   }

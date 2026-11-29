@@ -32,6 +32,7 @@ export class SkyLayer implements Layer {
   private starMat: THREE.ShaderMaterial;
   private milky: THREE.Mesh;
   private milkyMat: THREE.ShaderMaterial;
+  private bake: THREE.WebGLRenderTarget;
   private m4 = new THREE.Matrix4();
   private scaleV = new THREE.Vector3(1, 1, 1);
 
@@ -106,22 +107,23 @@ export class SkyLayer implements Layer {
     this.stars.frustumCulled = false;
     this.stars.renderOrder = -9;
 
-    this.milkyMat = new THREE.ShaderMaterial({
-      uniforms: { uBright: { value: 1 }, uPole: { value: G_POLE.clone() }, uCentre: { value: gx.clone() } },
+    // The Milky Way is static in inertial space, so its (fairly expensive) procedural shader is
+    // evaluated once into an equirectangular texture; per frame it costs a single texture fetch.
+    // Stored as sqrt(4·radiance) in 8 bits to keep precision in the dim gradients.
+    this.bake = new THREE.WebGLRenderTarget(2048, 1024, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping, generateMipmaps: false });
+    const bakeMat = new THREE.ShaderMaterial({
+      uniforms: { uPole: { value: G_POLE.clone() }, uCentre: { value: gx.clone() } },
       vertexShader: /* glsl */ `
-        varying vec3 vDir;
-        void main() {
-          vDir = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
         ${NOISE}
-        varying vec3 vDir;
-        uniform float uBright;
+        varying vec2 vUv;
         uniform vec3 uPole;
         uniform vec3 uCentre;
         void main() {
-          vec3 d = normalize(vDir);
+          float lon = (vUv.x - 0.5) * 6.28318530718, lat = (vUv.y - 0.5) * 3.14159265359;
+          vec3 d = vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
           float sb = dot(d, uPole);
           float b = asin(clamp(sb, -1.0, 1.0));
           vec3 inPlane = normalize(d - sb * uPole);
@@ -129,15 +131,50 @@ export class SkyLayer implements Layer {
           float bulge = exp(-(1.0 - cl) * 2.6);
           float width = 0.11 + 0.1 * bulge;
           float cloud = fbmg(d * 4.0 + 3.0, 5);
-          float fine = fbmg(d * 19.0, 4);
+          float fine = fbmg(d * 19.0, 5);
           float disc = exp(-sq(b / width)) * (0.45 + 0.75 * bulge);
           // Dust lanes: dark filaments hugging the mid-plane.
-          float dust = smoothstep(0.46, 0.66, fbmg(d * 7.0 + vec3(1.7, 4.2, 0.3), 5)) * exp(-sq(b / (width * 0.42)));
+          float dust = smoothstep(0.46, 0.66, fbmg(d * 7.0 + vec3(1.7, 4.2, 0.3), 6)) * exp(-sq(b / (width * 0.42)));
           float glow = disc * (0.55 + 0.9 * cloud) * (0.8 + 0.4 * fine) * (1.0 - 0.72 * dust);
           vec3 tint = mix(vec3(0.62, 0.70, 1.0), vec3(1.0, 0.86, 0.68), clamp(bulge * 1.1 + (cloud - 0.5) * 0.5, 0.0, 1.0));
           vec3 col = tint * glow * 0.05;
+          gl_FragColor = vec4(sqrt(clamp(col * 4.0, 0.0, 1.0)), 1.0);
+        }`,
+      depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    {
+      const scene = new THREE.Scene();
+      const quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bakeMat);
+      quadMesh.frustumCulled = false;
+      scene.add(quadMesh);
+      const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const prev = ctx.gl.getRenderTarget();
+      ctx.gl.setRenderTarget(this.bake);
+      ctx.gl.render(scene, cam);
+      ctx.gl.setRenderTarget(prev);
+      quadMesh.geometry.dispose();
+      bakeMat.dispose();
+    }
+    this.milkyMat = new THREE.ShaderMaterial({
+      uniforms: { uBright: { value: 1 }, uMap: { value: this.bake.texture } },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vDir;
+        uniform float uBright;
+        uniform sampler2D uMap;
+        float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        void main() {
+          vec3 d = normalize(vDir);
+          vec2 uv = vec2(atan(d.y, d.x) / 6.28318530718 + 0.5, asin(clamp(d.z, -1.0, 1.0)) / 3.14159265359 + 0.5);
+          vec3 e = texture2D(uMap, uv).rgb;
+          vec3 col = e * e * 0.25;
           // Dither to hide banding in the dim gradients.
-          col += (hash13(vec3(gl_FragCoord.xy, 1.0)) - 0.5) * 0.0035;
+          col += (hash12(gl_FragCoord.xy) - 0.5) * 0.0035;
           gl_FragColor = vec4(max(col, 0.0) * uBright, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -175,5 +212,6 @@ export class SkyLayer implements Layer {
     this.ctx.scene.remove(this.group);
     this.stars.geometry.dispose(); this.starMat.dispose();
     this.milky.geometry.dispose(); this.milkyMat.dispose();
+    this.bake.dispose();
   }
 }

@@ -155,7 +155,7 @@ void main() {
   if (r > 1.0) discard;
   float x = r / uDisc;                       // radius in units of the event-horizon disc
   float edge = 1.0 - smoothstep(0.8, 1.0, r);
-  float ring = exp(-sq((x - 1.06) / 0.035)) * 1.6 + exp(-sq((x - 1.16) / 0.1)) * 0.35;
+  float ring = exp(-sq((x - 1.07) / 0.03)) * 1.0 + exp(-sq((x - 1.16) / 0.1)) * 0.22;
   // Tilted accretion disc with brightness asymmetry between the approaching and receding sides.
   vec2 q = vec2(vUv.x, vUv.y * 3.4) / uDisc;
   float rd = length(q);
@@ -166,7 +166,7 @@ void main() {
   // Light bent over the top of the shadow.
   float arc = exp(-sq((x - 1.22) / 0.12)) * (0.45 + 0.4 * swirl) * smoothstep(-0.2, 0.9, abs(vUv.y) / max(r, 1e-4));
   vec3 hot = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.92, 0.75), clamp(1.8 - rd * 0.35, 0.0, 1.0));
-  vec3 col = hot * (disc * doppler * 1.4 + arc * doppler) + vec3(1.0, 0.86, 0.66) * ring;
+  vec3 col = hot * (disc * doppler * 0.8 + arc * doppler * 0.6) + vec3(1.0, 0.86, 0.66) * ring;
   float halo = 0.05 / (1.0 + 6.0 * (x - 1.0) * (x - 1.0));
   col += vec3(1.0, 0.6, 0.3) * halo * step(1.0, x);
   col *= step(1.0, x) + smoothstep(0.985, 1.0, x) * 0.0;

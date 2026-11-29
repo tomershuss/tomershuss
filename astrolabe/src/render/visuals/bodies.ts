@@ -53,7 +53,7 @@ const srgbToLinear = (c: string, out: THREE.Vector3): THREE.Vector3 => {
   return out.set(col.r, col.g, col.b);
 };
 
-const DOT_PX: Record<string, number> = { star: 3.6, blackhole: 3.2, planet: 3.0, dwarf: 2.5, moon: 2.3, asteroid: 2.0, comet: 2.3, spacecraft: 2.1, fragment: 1.9 };
+const DOT_PX: Record<string, number> = { star: 5.0, blackhole: 4.5, planet: 4.6, dwarf: 3.6, moon: 3.2, asteroid: 2.6, comet: 3.2, spacecraft: 3.0, fragment: 2.4 };
 
 export class BodiesLayer implements Layer {
   name = 'bodies';
@@ -324,7 +324,8 @@ export class BodiesLayer implements Layer {
         if (a > 0.01) {
           const c = this.linearColor(b.color);
           this.dotPos[nd * 3] = pos.x; this.dotPos[nd * 3 + 1] = pos.y; this.dotPos[nd * 3 + 2] = pos.z;
-          this.dotCol[nd * 4] = c.x; this.dotCol[nd * 4 + 1] = c.y; this.dotCol[nd * 4 + 2] = c.z; this.dotCol[nd * 4 + 3] = a;
+          // Lift the colour toward white and over-expose slightly so markers stand out from the star field.
+          this.dotCol[nd * 4] = (c.x * 0.8 + 0.2) * 1.5; this.dotCol[nd * 4 + 1] = (c.y * 0.8 + 0.2) * 1.5; this.dotCol[nd * 4 + 2] = (c.z * 0.8 + 0.2) * 1.5; this.dotCol[nd * 4 + 3] = a;
           this.dotSize[nd] = DOT_PX[b.kind] ?? 2;
           nd++;
         }

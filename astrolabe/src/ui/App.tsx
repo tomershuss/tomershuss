@@ -59,6 +59,10 @@ export function App() {
   const searchOpen = useUI((s) => s.searchOpen);
   const dialog = useUI((s) => s.dialog);
   const inspectorOpen = useInspectorVisible();
+  // Tell the renderer how much of the window the panels cover, so it centres the scene in the rest.
+  useEffect(() => {
+    useStore.getState().set({ viewInsets: { left: leftOpen ? 320 : 64, right: inspectorOpen ? 360 : 0, top: 44, bottom: chartsOpen ? 356 : 84 } });
+  }, [leftOpen, inspectorOpen, chartsOpen]);
   const cls = ['app', leftOpen ? 'left-open' : '', inspectorOpen ? 'inspector-open' : '', chartsOpen ? 'charts-open' : ''].filter(Boolean).join(' ');
   return (
     <div className={cls}>

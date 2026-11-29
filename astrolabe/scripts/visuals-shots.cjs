@@ -10,9 +10,10 @@ const { chromium } = require('playwright');
   page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall/.test(m.text()))) errors.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   const extra = process.env.SHOT_QUERY ? `&${process.env.SHOT_QUERY}` : '';
-  await page.goto(`http://127.0.0.1:${port}/dev.html?disable=overlays&scenario=${scenario}&paused=1${extra}`, { waitUntil: 'load' });
+  await page.goto(`http://127.0.0.1:${port}/dev.html?disable=overlays&scenario=${scenario}${process.env.RUN ? '' : '&paused=1'}${extra}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__astrolabe && window.__astrolabe.client.bodies.length > 0, null, { timeout: 60000 });
   await page.waitForTimeout(2500);
+  if (process.env.RUN) await page.addInitScript(() => { window.__keepRunning = true; });
   const ready = async () => {
     await page.waitForFunction(() => window.__astrolabe && window.__astrolabe.client.bodies.length > 0 && window.__astrolabe.renderer.ctx.n > 0, null, { timeout: 60000 });
     await page.waitForTimeout(1200);
@@ -25,9 +26,10 @@ const { chromium } = require('playwright');
         await ready();
         const res = await page.evaluate(([focus, dist, az, el, scale]) => {
           const a = window.__astrolabe;
+          if (focus === '-') return 'kept';
           const b = a.client.bodies.find((x) => x.name === focus);
-          if (!b) return 'no body ' + focus;
-          a.runtime.setPaused(true);
+          if (!b) return 'no body ' + focus + ' in ' + a.client.bodies.slice(0, 12).map((x) => x.name).join(',');
+          if (!window.__keepRunning) a.runtime.setPaused(true);
           a.store.getState().setView({ scaleMode: scale === 'true' ? 'true' : 'enhanced' });
           a.renderer.focusOn(b.id, { instant: true });
           a.renderer.rig.minDistance = 1; // the rig still holds the previous focus body's limit this frame

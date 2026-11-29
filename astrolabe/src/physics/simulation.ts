@@ -225,6 +225,16 @@ export class Simulation implements Core {
 
   addBody(b: NewBody): number {
     this.syncIntegrators();
+    const ok = [b.mass, b.radius, ...b.pos, ...b.vel].every((q) => Number.isFinite(q)) && b.mass >= 0 && b.radius > 0;
+    if (!ok) return -1;
+    // Two point masses at exactly the same place have an undefined mutual force: nudge the new one.
+    let pos = b.pos;
+    for (let i = 0, k = 0; i < this.n; i++, k += 3) {
+      if (this.x[k] === pos[0] && this.x[k + 1] === pos[1] && this.x[k + 2] === pos[2]) {
+        pos = [pos[0] + (this.R[i] + b.radius) * 1.05, pos[1], pos[2]];
+      }
+    }
+    if (pos !== b.pos) b = { ...b, pos };
     const id = this.appendBody(b);
     this.afterEdit();
     return id;
@@ -255,8 +265,9 @@ export class Simulation implements Core {
       }
     }
     if (patch.radius !== undefined && Number.isFinite(patch.radius) && patch.radius > 0) this.R[i] = patch.radius;
-    if (patch.pos) { this.x[k] = patch.pos[0]; this.x[k + 1] = patch.pos[1]; this.x[k + 2] = patch.pos[2]; }
-    if (patch.vel) { this.v[k] = patch.vel[0]; this.v[k + 1] = patch.vel[1]; this.v[k + 2] = patch.vel[2]; }
+    const finite3 = (p: ArrayLike<number>) => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2]);
+    if (patch.pos && finite3(patch.pos)) { this.x[k] = patch.pos[0]; this.x[k + 1] = patch.pos[1]; this.x[k + 2] = patch.pos[2]; }
+    if (patch.vel && finite3(patch.vel)) { this.v[k] = patch.vel[0]; this.v[k + 1] = patch.vel[1]; this.v[k + 2] = patch.vel[2]; }
     if (patch.name !== undefined) mt.name = patch.name;
     if (patch.color !== undefined) mt.color = patch.color;
     if (patch.luminosity !== undefined) mt.luminosity = patch.luminosity;
@@ -476,6 +487,29 @@ export class Simulation implements Core {
     if (resolveEncounters(this, h)) {
       this.invalidate();
     }
+    this.guardFinite();
+  }
+
+  /**
+   * A singular encounter between point masses (possible when collisions are switched off) can
+   * produce non-finite numbers, which would then spread to every body through the force sum.
+   * Remove the affected bodies and say so, rather than letting the whole universe turn into NaN.
+   */
+  private guardFinite(): void {
+    const n3 = this.n * 3, x = this.x, v = this.v;
+    let bad = false;
+    for (let k = 0; k < n3; k++) if (!Number.isFinite(x[k]) || !Number.isFinite(v[k])) { bad = true; break; }
+    if (!bad) return;
+    const dead = new Uint8Array(this.n);
+    const names: string[] = [];
+    for (let i = 0, k = 0; i < this.n; i++, k += 3) {
+      if (!Number.isFinite(x[k] + x[k + 1] + x[k + 2] + v[k] + v[k + 1] + v[k + 2])) { dead[i] = 1; names.push(this.meta[i].name); }
+    }
+    this.compact(dead);
+    this.invalidate();
+    this.structureVersion++;
+    this.ledgerEpoch++;
+    this.pushEvent({ type: 'warning', time: this.time, message: `Removed ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}: the state became non-finite in a singular encounter. Enable collisions or softening to avoid this.` });
   }
 
   private flushParticles(): void {

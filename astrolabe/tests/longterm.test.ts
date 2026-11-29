@@ -11,10 +11,18 @@ import { buildSolarSystem } from '../src/data/solarSystem';
 import { AU, G_SI, YEAR } from '../src/physics/constants';
 import { orbitOf } from '../src/physics/analysis';
 
-const TOL_P7_ENERGY = 1e-7;
+/*
+ * The energy error of the mapping is bounded and scales as (planet/star mass ratio) × dt².
+ * With the automatic step (1/25 of the shortest orbital period):
+ *  - all eight planets: Mercury sets a 2.5-day step, Jupiter gets ~1700 steps per orbit → ~1e-8;
+ *  - outer planets only: Jupiter itself sets a 160-day step (25 steps per orbit) → a few 1e-6.
+ */
+const TOL_P7_ALL_PLANETS = 1e-7;
+const TOL_P7_OUTER_AUTO = 5e-6;
+const TOL_P7_OUTER_FINE = 1e-7;      // with a 20-day step
 
-function run(planets: string[], years: number, samples: number) {
-  const sim = new Simulation(buildSolarSystem({ planets, moons: false, dwarfs: false, comets: false, belt: 0, trojans: 0 }).build('lt', { integrator: 'wh' }));
+function run(planets: string[], years: number, samples: number, whStep = 0) {
+  const sim = new Simulation(buildSolarSystem({ planets, moons: false, dwarfs: false, comets: false, belt: 0, trojans: 0 }).build('lt', { integrator: 'wh', whStep }));
   const e0 = sim.diagnostics().energy;
   const errs: number[] = [];
   const ecc: Record<string, number[]> = {};
@@ -36,12 +44,12 @@ function slope(y: number[]): number {
 }
 
 describe('P7 long-term integrations (Wisdom–Holman)', () => {
-  it('outer solar system, 1 million years: |ΔE/E| < 1e-7 with no secular trend', () => {
+  it('outer solar system, 1 million years at the automatic step: |ΔE/E| < 5e-6 with no secular trend', () => {
     const { sim, errs, ecc } = run(['Jupiter', 'Saturn', 'Uranus', 'Neptune'], 1e6, 500);
     const max = Math.max(...errs.map(Math.abs));
     expect(sim.active).toBe('wh');
     expect(sim.whFallback).toBe(false);
-    expect(max).toBeLessThan(TOL_P7_ENERGY);
+    expect(max).toBeLessThan(TOL_P7_OUTER_AUTO);
     // Total drift implied by the fitted trend is smaller than the oscillation amplitude.
     expect(Math.abs(slope(errs)) * errs.length).toBeLessThan(max);
     // The planets are still there, on recognisable orbits; Jupiter's eccentricity cycles between ~0.025 and ~0.062.
@@ -53,11 +61,19 @@ describe('P7 long-term integrations (Wisdom–Holman)', () => {
     expect(Math.abs(jup.elements.a / AU - 5.203)).toBeLessThan(0.01);
   }, 600_000);
 
+  it('outer solar system, 1 million years with a 20-day step: |ΔE/E| < 1e-7 (error scales as dt²)', () => {
+    const { sim, errs } = run(['Jupiter', 'Saturn', 'Uranus', 'Neptune'], 1e6, 500, 20 * 86400);
+    const max = Math.max(...errs.map(Math.abs));
+    expect(sim.whFallback).toBe(false);
+    expect(max).toBeLessThan(TOL_P7_OUTER_FINE);
+    expect(Math.abs(slope(errs)) * errs.length).toBeLessThan(max);
+  }, 900_000);
+
   it('all eight planets, 100,000 years: |ΔE/E| < 1e-7, no secular trend, Earth\'s eccentricity stays below 0.07', () => {
     const { sim, errs, ecc } = run(['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'], 1e5, 400);
     const max = Math.max(...errs.map(Math.abs));
     expect(sim.whFallback).toBe(false);
-    expect(max).toBeLessThan(TOL_P7_ENERGY);
+    expect(max).toBeLessThan(TOL_P7_ALL_PLANETS);
     expect(Math.abs(slope(errs)) * errs.length).toBeLessThan(max);
     expect(sim.n).toBe(9);
     expect(Math.max(...ecc.Earth)).toBeLessThan(0.07);

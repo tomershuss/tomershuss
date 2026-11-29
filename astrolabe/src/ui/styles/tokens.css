@@ -2,7 +2,7 @@
 :root {
   color-scheme: dark;
   --bg: #05070b;
-  --panel: rgba(13, 17, 24, 0.82);
+  --panel: rgba(13, 17, 24, 0.9);
   --panel-solid: #0d1118;
   --panel-raised: rgba(22, 28, 38, 0.9);
   --field: rgba(255, 255, 255, 0.045);

@@ -1,0 +1,54 @@
+# Builds the Astrolabe sandbox (astrolabe/) and publishes it to GitHub Pages.
+#
+# One-time setup in the repository: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# After that, every push to main that touches astrolabe/ redeploys the site.
+name: Deploy Astrolabe to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'astrolabe/**'
+      - '.github/workflows/deploy-astrolabe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: astrolabe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: astrolabe/package-lock.json
+      - run: npm ci
+      # Type-checks and produces the static site in astrolabe/dist (relative asset paths, so it
+      # works under https://<user>.github.io/<repo>/ without further configuration).
+      - run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: astrolabe/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

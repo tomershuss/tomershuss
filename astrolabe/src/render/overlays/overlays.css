@@ -1,0 +1,77 @@
+/* Overlay elements drawn above the WebGL canvas. Tokens come from ui/styles/tokens.css; the
+   fallbacks keep the renderer harness readable without it. */
+.ov-root {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0;
+  font-family: var(--font, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif);
+  font-size: 11px; line-height: 14px; color: var(--text, #e6eaf0);
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+.ov-layer { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---- Body labels ---- */
+.ov-label {
+  position: absolute; left: 0; top: 0; padding: 1px 5px 1px 4px; white-space: nowrap; will-change: transform, opacity;
+  color: var(--text-2, #a3adbb); letter-spacing: 0.03em; font-size: 11px; line-height: 14px; border-radius: 3px;
+  text-shadow: 0 0 3px #000, 0 0 6px rgba(0, 0, 0, 0.9); opacity: 0; pointer-events: none; cursor: pointer;
+  transition: opacity 0.18s linear, color 0.12s;
+}
+.ov-label.on { pointer-events: auto; }
+.ov-root.ov-passive .ov-label { pointer-events: none; }
+.ov-label.k-star { color: #ffdca0; font-weight: 600; }
+.ov-label.k-blackhole { color: #d9c7ff; font-weight: 600; }
+.ov-label.k-planet { color: var(--text, #e6eaf0); }
+.ov-label.k-moon, .ov-label.k-asteroid, .ov-label.k-fragment { color: var(--text-3, #7d8898); font-size: 10.5px; }
+.ov-label.k-comet { color: #a9e6f5; font-size: 10.5px; }
+.ov-label.k-spacecraft { color: #9fe8ff; font-size: 10.5px; }
+.ov-label:hover, .ov-label.hover { color: #fff; }
+.ov-label.sel { color: var(--cool, #6cc7ff); font-weight: 600; }
+
+/* ---- Selection reticle and hover ring ---- */
+.ov-reticle, .ov-hover {
+  position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: 50%; pointer-events: none; will-change: transform;
+}
+.ov-reticle {
+  border: 1px solid rgba(108, 199, 255, 0.22);
+  /* four short arcs */
+  background:
+    conic-gradient(from -14deg, var(--cool, #6cc7ff) 0 28deg, transparent 0 90deg, var(--cool, #6cc7ff) 0 118deg, transparent 0 180deg,
+      var(--cool, #6cc7ff) 0 208deg, transparent 0 270deg, var(--cool, #6cc7ff) 0 298deg, transparent 0 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.6px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.6px), #000 calc(100% - 1.5px));
+}
+.ov-hover { border: 1px solid rgba(255, 255, 255, 0.45); }
+
+/* ---- Small annotation tags (grid distances, Lagrange points, vectors, tool read-outs) ---- */
+.ov-tag {
+  position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; will-change: transform;
+  font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace); font-size: 10px; line-height: 13px;
+  color: var(--text-3, #6b7686); text-shadow: 0 0 3px #000, 0 0 5px #000; font-variant-numeric: tabular-nums;
+}
+.ov-tag.c { margin-left: 0; transform-origin: 0 0; }
+.ov-tag.grid { color: rgba(140, 160, 185, 0.6); }
+.ov-tag.lag { color: #c9b6ff; }
+.ov-tag.lag::before { content: '✕'; display: inline-block; margin-right: 4px; margin-left: -4px; font-size: 9px; }
+.ov-tag.hill { color: #8fd8b0; }
+.ov-tag.roche { color: #ff9c8a; }
+.ov-tag.vel { color: var(--cool, #6cc7ff); }
+.ov-tag.acc { color: var(--accent, #ffb454); }
+.ov-tag.apsis { color: var(--text-2, #a3adbb); }
+.ov-tag.pred { color: #ffe9a8; }
+.ov-tag.impact { color: #ff8a70; font-weight: 600; }
+
+.ov-readout {
+  position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; white-space: nowrap;
+  padding: 6px 9px; border-radius: 6px; background: rgba(13, 17, 24, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: var(--mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace); font-size: 10.5px; line-height: 15px; color: var(--text-2, #a3adbb);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); font-variant-numeric: tabular-nums;
+}
+.ov-readout b { color: var(--text, #e6eaf0); font-weight: 600; }
+.ov-readout .hi { color: var(--accent, #ffb454); }
+.ov-readout .lo { color: var(--text-3, #6b7686); }
+
+.ov-hint {
+  position: absolute; left: 50%; top: 58px; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  padding: 5px 11px; border-radius: 13px; background: rgba(13, 17, 24, 0.8); border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px; color: var(--text-2, #a3adbb);
+}
+.ov-hint b { color: var(--text, #e6eaf0); font-weight: 600; }

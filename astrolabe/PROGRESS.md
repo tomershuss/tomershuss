@@ -36,7 +36,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` des
 
 ## 6. Renderer
 - [x] Core: floating origin, log-zoom camera, enhanced/true scale, rotating frame, picking
-- [~] Visuals: surfaces, stars, atmospheres, rings, shadows, sky, bloom
+- [x] Visuals: surfaces, stars, atmospheres, rings, shadows, sky, bloom
 - [x] Overlays: trails, orbits, prediction, labels, particles, comet tails, vectors, grid,
       Lagrange points, Hill/Roche spheres, event flashes, move and launch tools
 
@@ -47,13 +47,13 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` des
 
 ## 8–10. Refinement cycles
 - [x] A — scientific accuracy and numerical stability (see log)
-- [~] B — visual quality and user experience
-- [ ] C — performance, reliability, edge cases
+- [~] B — visual quality and user experience (reviewed from headless screenshots; see open items)
+- [~] C — performance, reliability, edge cases (engine hardened and tested; GPU frame rate unmeasured)
 
 ## 11. Docs and delivery
 - [x] README, docs/PHYSICS.md, docs/VALIDATION.md
 - [x] Static build verified (`npm run build`)
-- [ ] Single-file build verified
+- [x] Single-file build verified (worker inlined, runs from a plain static server)
 
 ## Log
 
@@ -90,3 +90,23 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` des
 - Planet-formation scenario tuned (softening, fixed 1.5-day leapfrog step, particles ignore small
   embryos) from 1 to ~8 simulated years per second; about 1.5 mergers per second on screen.
 - Worker now paces to display frames when it keeps up, instead of chopping motion into ~460 steps/s.
+
+### Refinement cycles B and C — what was done
+- Camera: surface view (gaze lifts to the horizon below 2.5 radii, approach to 1.03 radii); scene is
+  centred in the area not covered by panels; focus follows the survivor when the focused body merges
+  or breaks up.
+- Capture / escape events no longer fire for bodies swapping between members of a bound binary.
+- Engine: non-finite edits rejected, coincident bodies separated, NaN guard removes bodies that hit a
+  point-mass singularity instead of poisoning the run; empty, single-body and G = 0 universes tested.
+- Worker-host test suite added (pacing, rewind, reset, edits, prediction, save/load).
+
+### Open items (not done)
+- Frame rate on a real GPU is unmeasured: all rendering checks used a software renderer at ~10 fps.
+- Not visually re-checked after the last camera changes: atmosphere seen from inside on Titan,
+  black-hole glow at small sizes, lava fragments at close range, eclipse shadows on planets,
+  Jupiter-as-star and Sun-vanishes after the action.
+- Saturn's rings are somewhat dim on the lit side; default night-side fill light is low.
+- The launch and move tools were exercised by script in the overlay harness, not in the full app.
+- File export, import and screenshot download need a normal browser context; hosts that sandbox
+  downloads will ignore them.
+- Phone-width layout is not designed (desktop first).

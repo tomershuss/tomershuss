@@ -97,6 +97,7 @@ with hundreds of bodies; IAS15 is the default whenever there are 96 bodies or fe
 | Free fall from 1 AU: time to contact vs analytic | 1e-3 | P10 |
 | Fluid Roche limit of the Moon | 18,300 – 18,500 km | P14 |
 | Moon 10 % outside the limit survives 20 orbits; 10 % inside is destroyed within one | exact | P14 |
+| Break-up: mass, momentum, energy ledger, angular-momentum ledger | 1e-12, 1e-9, 1e-5, 1e-9 | P14 |
 | Break-up takes about two free-fall times | between 1.5 and 3 | P14 |
 | Debris deep inside the limit shears into an arc and does not re-accrete | resultant length < 0.8; 16 fragments remain | P14 |
 | A fast plunge through the Roche zone does not disrupt | no event | P14 |

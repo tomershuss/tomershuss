@@ -71,7 +71,11 @@ export function fmtLength(m: number, u: Units, sig = 4): string {
     const [f, l] = auto(m, [[1, 'm'], [1e3, 'km']]);
     return `${fmtNum(m / f, sig)} ${l}`;
   }
-  const [f, l] = auto(m, [[1, 'm'], [1e3, 'km'], [0.01 * AU, 'AU'], [63241.077 * AU, 'ly']]);
+  // AU is used from 0.01 AU upwards (the switch-over threshold is not the unit size).
+  const a = Math.abs(m);
+  if (a >= 63241.077 * AU) return `${fmtNum(m / (63241.077 * AU), sig)} ly`;
+  if (a >= 0.01 * AU) return `${fmtNum(m / AU, sig)} AU`;
+  const [f, l] = auto(m, [[1, 'm'], [1e3, 'km']]);
   return `${fmtNum(m / f, sig)} ${l}`;
 }
 

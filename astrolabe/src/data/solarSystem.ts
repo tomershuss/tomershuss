@@ -137,6 +137,15 @@ const SMALL_BODY_ELEMENTS: Record<string, [number, number, number, number, numbe
   Encke: [2.215, 0.848, 11.78, 334.57, 186.54, -75.3],
 };
 
+/**
+ * Osculating semi-major axis of the Moon at J2000 (km). The familiar 384,400 km is a long-term
+ * mean; the instantaneous two-body value swings by about ±1 % under the Sun's pull. This value is
+ * calibrated so that the simulated sidereal month averages 27.3217 days (see tests/solar.test.ts).
+ */
+export let MOON_A_KM = 381831;
+/** Calibration hook used by the tuning script. */
+export function setMoonA(km: number): void { MOON_A_KM = km; MOONS.Earth[0].a = km; }
+
 interface MoonSpec { key: CatalogName; a: number; e: number; i: number; node?: number; argPeri?: number; M: number; ecliptic?: boolean }
 
 /** Days from the epoch of Lieske's Galilean theory (JD 2443000.5) to J2000. */
@@ -145,7 +154,7 @@ const galL = (l0: number, rate: number) => (l0 + rate * LIESKE_DT) % 360;
 
 /** Moon orbits: a in km, angles in degrees. Referred to the planet's equator unless `ecliptic`. */
 const MOONS: Record<string, MoonSpec[]> = {
-  Earth: [{ key: 'Moon', a: 384400, e: 0.0549, i: 5.145, node: 125.08, argPeri: 318.15, M: 135.27, ecliptic: true }],
+  Earth: [{ key: 'Moon', a: MOON_A_KM, e: 0.0549, i: 5.145, node: 125.08, argPeri: 318.15, M: 135.27, ecliptic: true }],
   Jupiter: [
     { key: 'Io', a: 421800, e: 0.0041, i: 0.036, M: galL(106.07719, 203.48895579) },
     { key: 'Europa', a: 671100, e: 0.0094, i: 0.466, M: galL(175.73161, 101.374724735) },

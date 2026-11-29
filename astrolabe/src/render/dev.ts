@@ -15,7 +15,7 @@ const renderer = runtime.attachRenderer(canvas, { disable, preserveDrawingBuffer
 
 let applied = false;
 runtime.client.onStructure.on((s) => {
-  if (!s.fresh || applied) return;
+  if (!s.fresh || applied || s.bodies.length === 0) return; // the host announces an empty universe before the first load
   applied = true;
   // Apply overrides after the runtime has processed the fresh structure.
   queueMicrotask(() => {

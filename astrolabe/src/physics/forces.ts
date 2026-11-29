@@ -32,9 +32,16 @@ export interface ForceModel {
   eps2: number;
   gr: number;
   c2: number;
+  /**
+   * Contact softening: when set, a pair closer than the sum of its radii attracts as two
+   * interpenetrating uniform spheres would (force ∝ separation, as inside a homogeneous sphere)
+   * instead of as two points. Only pairs that are allowed to overlap are affected — tidal fragments
+   * that cannot re-accrete, or bouncing bodies in the instant before the bounce is resolved.
+   */
+  contactRadii: Float64Array | null;
 }
 
-export function makeForceModel(cfg: PhysicsConfig, grMode: number): ForceModel {
+export function makeForceModel(cfg: PhysicsConfig, grMode: number, contactRadii: Float64Array | null = null): ForceModel {
   const law = cfg.forceLaw === 'power' && cfg.exponent !== 2 ? LAW_POWER : cfg.forceLaw === 'yukawa' ? LAW_YUKAWA : LAW_NEWTON;
   const c = C_LIGHT * (cfg.cScale > 0 ? cfg.cScale : 1);
   return {
@@ -47,6 +54,7 @@ export function makeForceModel(cfg: PhysicsConfig, grMode: number): ForceModel {
     eps2: cfg.softening * cfg.softening,
     gr: cfg.gr ? grMode : GR_OFF,
     c2: c * c,
+    contactRadii,
   };
 }
 
@@ -69,7 +77,35 @@ export function accelerations(
   const { G, law, eps2 } = fm;
   let tau2 = Infinity;
 
-  if (law === LAW_NEWTON && !wantTau) {
+  const cr = fm.contactRadii;
+  if (cr && law === LAW_NEWTON) {
+    // Newtonian forces with contact softening (and the step estimate).
+    for (let i = 0, i3 = 0; i < n; i++, i3 += 3) {
+      const xi = x[i3], yi = x[i3 + 1], zi = x[i3 + 2], mi = m[i], Ri = cr[i];
+      for (let j = i + 1, j3 = i3 + 3; j < n; j++, j3 += 3) {
+        const dx = x[j3] - xi, dy = x[j3 + 1] - yi, dz = x[j3 + 2] - zi;
+        const r2 = dx * dx + dy * dy + dz * dz + eps2;
+        const rs = Ri + cr[j];
+        const s = r2 < rs * rs ? G / (rs * rs * rs) : G / (r2 * Math.sqrt(r2));
+        const mj = m[j];
+        const sj = s * mj, si = s * mi;
+        a[i3] += sj * dx; a[i3 + 1] += sj * dy; a[i3 + 2] += sj * dz;
+        a[j3] -= si * dx; a[j3 + 1] -= si * dy; a[j3 + 2] -= si * dz;
+        if (wantTau) {
+          const srel = s * (mi + mj);
+          if (srel * tau2 > 9e-4) {
+            const tff2 = 1 / srel;
+            let t2 = tff2;
+            const dvx = v[j3] - v[i3], dvy = v[j3 + 1] - v[i3 + 1], dvz = v[j3 + 2] - v[i3 + 2];
+            const w2 = dvx * dvx + dvy * dvy + dvz * dvz;
+            // Inside contact the pair is not a two-body orbit: only the free-fall time matters.
+            if (r2 >= rs * rs && w2 * tff2 > r2) { const tv2 = r2 / w2; t2 = tv2 > 9e-4 * tff2 ? tv2 : 9e-4 * tff2; }
+            if (t2 < tau2) tau2 = t2;
+          }
+        }
+      }
+    }
+  } else if (law === LAW_NEWTON && !wantTau) {
     // Hot path.
     for (let i = 0, i3 = 0; i < n; i++, i3 += 3) {
       const xi = x[i3], yi = x[i3 + 1], zi = x[i3 + 2], mi = m[i];
@@ -82,6 +118,33 @@ export function accelerations(
         const sj = s * mj, si = s * mi;
         ax += sj * dx; ay += sj * dy; az += sj * dz;
         a[j3] -= si * dx; a[j3 + 1] -= si * dy; a[j3 + 2] -= si * dz;
+      }
+      a[i3] += ax; a[i3 + 1] += ay; a[i3 + 2] += az;
+    }
+  } else if (law === LAW_NEWTON) {
+    // Newtonian forces plus the step estimate (leapfrog path).
+    for (let i = 0, i3 = 0; i < n; i++, i3 += 3) {
+      const xi = x[i3], yi = x[i3 + 1], zi = x[i3 + 2], mi = m[i];
+      const vxi = v[i3], vyi = v[i3 + 1], vzi = v[i3 + 2];
+      let ax = 0, ay = 0, az = 0;
+      for (let j = i + 1, j3 = i3 + 3; j < n; j++, j3 += 3) {
+        const dx = x[j3] - xi, dy = x[j3 + 1] - yi, dz = x[j3 + 2] - zi;
+        const r2 = dx * dx + dy * dy + dz * dz + eps2;
+        const s = G / (r2 * Math.sqrt(r2));
+        const mj = m[j];
+        const sj = s * mj, si = s * mi;
+        ax += sj * dx; ay += sj * dy; az += sj * dz;
+        a[j3] -= si * dx; a[j3 + 1] -= si * dy; a[j3 + 2] -= si * dz;
+        const srel = s * (mi + mj);
+        // Only pairs that could lower the current minimum need the velocity test.
+        if (srel * tau2 > 9e-4) {
+          const tff2 = 1 / srel;
+          let t2 = tff2;
+          const dvx = v[j3] - vxi, dvy = v[j3 + 1] - vyi, dvz = v[j3 + 2] - vzi;
+          const w2 = dvx * dvx + dvy * dvy + dvz * dvz;
+          if (w2 * tff2 > r2) { const tv2 = r2 / w2; t2 = tv2 > 9e-4 * tff2 ? tv2 : 9e-4 * tff2; }
+          if (t2 < tau2) tau2 = t2;
+        }
       }
       a[i3] += ax; a[i3 + 1] += ay; a[i3 + 2] += az;
     }
@@ -196,7 +259,14 @@ export function potentialEnergy(n: number, m: Float64Array, x: Float64Array, v: 
       if (mi === 0 || mj === 0) continue;
       const dx = x[j3] - x[i3], dy = x[j3 + 1] - x[i3 + 1], dz = x[j3 + 2] - x[i3 + 2];
       const r2 = dx * dx + dy * dy + dz * dz;
-      let u = mi * mj * pairPotential(fm, r2);
+      let u: number;
+      if (fm.contactRadii && fm.law === LAW_NEWTON) {
+        const rs = fm.contactRadii[i] + fm.contactRadii[j];
+        // Interior potential of overlapping uniform spheres, continuous with −G/r at r = rs.
+        u = r2 + fm.eps2 < rs * rs ? -mi * mj * fm.G * (3 * rs * rs - (r2 + fm.eps2)) / (2 * rs * rs * rs) : mi * mj * pairPotential(fm, r2);
+      } else {
+        u = mi * mj * pairPotential(fm, r2);
+      }
       if (fm.gr !== GR_OFF && (mi >= GR_SOURCE_MASS || mj >= GR_SOURCE_MASS)) {
         const mt = mi + mj, mu = fm.G * mt, red = mi * mj / mt, r = Math.sqrt(r2);
         if (fm.gr === GR_POTENTIAL) {

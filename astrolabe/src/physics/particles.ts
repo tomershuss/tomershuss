@@ -25,6 +25,8 @@ export class Particles {
   absorbed = 0;
   /** Simulated time not yet applied to the particles. */
   debt = 0;
+  /** Optional subset of body indices that act on particles (null = all). */
+  private src: Int32Array | null = null;
   /** RMS angular frequency of the population (rad/s). */
   wRms = 0;
   version = 0;
@@ -93,7 +95,9 @@ export class Particles {
     const px = this.pos[k], py = this.pos[k + 1], pz = this.pos[k + 2];
     let ax = 0, ay = 0, az = 0, w2 = 0, hit = -1;
     const newton = fm.law === LAW_NEWTON, G = fm.G, eps2 = fm.eps2;
-    for (let j = 0, j3 = 0; j < n; j++, j3 += 3) {
+    const src = this.src, count = src ? src.length : n;
+    for (let q = 0; q < count; q++) {
+      const j = src ? src[q] : q, j3 = j * 3;
       const mj = m[j];
       if (mj === 0) continue;
       const dx = x[j3] - v[j3] * back - px, dy = x[j3 + 1] - v[j3 + 1] * back - py, dz = x[j3 + 2] - v[j3 + 2] * back - pz;
@@ -125,7 +129,8 @@ export class Particles {
    * Advance all particles by the accumulated `debt` (signed). Body arrays hold the state at the
    * END of the interval.
    */
-  flush(n: number, m: Float64Array, x: Float64Array, v: Float64Array, R: Float64Array, fm: ForceModel, eta: number, escapeRadius2: number, cx: number, cy: number, cz: number): void {
+  flush(n: number, m: Float64Array, x: Float64Array, v: Float64Array, R: Float64Array, fm: ForceModel, eta: number, escapeRadius2: number, cx: number, cy: number, cz: number, src: Int32Array | null = null): void {
+    this.src = src;
     const h = this.debt;
     this.debt = 0;
     if (this.count === 0) return;

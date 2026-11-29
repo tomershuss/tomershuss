@@ -94,6 +94,11 @@ export interface PhysicsConfig {
   ias15Epsilon: number;
   /** Upper limit for any step (s). 0 = no limit. */
   maxStep: number;
+  /**
+   * Lower limit for the symplectic (leapfrog / Yoshida) step (s). 0 = none. A non-zero value trades
+   * accuracy in close encounters for speed; used by many-body scenarios such as planet formation.
+   */
+  minStep: number;
   /** Wisdom–Holman step (s). 0 = automatic (1/25 of the shortest periapsis period). */
   whStep: number;
   /** First-order post-Newtonian correction. */
@@ -193,6 +198,11 @@ export interface Diagnostics {
   eventEnergy: number;
   /** Kinetic energy turned into heat in collisions (J). */
   dissipated: number;
+  /**
+   * Orbital angular momentum absorbed as spin when bodies merged or broke up (kg m²/s).
+   * angularMomentum + eventAngularMomentum is conserved.
+   */
+  eventAngularMomentum: Vec3;
   momentum: Vec3;
   angularMomentum: Vec3;
   centerOfMass: Vec3;
@@ -210,6 +220,7 @@ export const DEFAULT_CONFIG: PhysicsConfig = {
   eta: 0.03,
   ias15Epsilon: 1e-9,
   maxStep: 0,
+  minStep: 0,
   whStep: 0,
   gr: false,
   cScale: 1,

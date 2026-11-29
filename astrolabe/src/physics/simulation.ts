@@ -28,9 +28,16 @@ export interface BodyMeta {
   albedo?: number;
   visual?: VisualSpec;
   gen: number;
+  /** Seconds spent continuously inside a heavier body's Roche zone. */
+  rocheT?: number;
+  /**
+   * For tidal debris: the mass of one cohesive piece (kg). A re-accreted clump of several pieces
+   * can be pulled apart again; a single piece cannot.
+   */
+  unit?: number;
 }
 
-export type NewBody = Omit<BodyState, 'id'> & { id?: number };
+export type NewBody = Omit<BodyState, 'id'> & { id?: number; unit?: number };
 
 export interface AdvanceOptions {
   /** Wall-clock deadline (performance.now() value). The call returns after the step that crosses it. */
@@ -70,6 +77,8 @@ export class Simulation implements Core {
   eventEnergy = 0;
   /** Kinetic energy converted to heat in collisions. */
   dissipated = 0;
+  /** Orbital angular momentum turned into (untracked) spin by mergers and disruptions. */
+  eventL: Vec3 = [0, 0, 0];
   /** Incremented whenever the list of bodies or their static properties change. */
   structureVersion = 0;
   /** Incremented whenever conserved quantities are expected to jump (edits, config changes). */
@@ -92,6 +101,7 @@ export class Simulation implements Core {
   private whNote = '';
   private accFresh = false;
   private lowEvents = 0;
+  private srcScratch = new Int32Array(0);
 
   constructor(u?: UniverseState) {
     this.cfg = { ...DEFAULT_CONFIG };
@@ -111,6 +121,7 @@ export class Simulation implements Core {
     this.m = g1(this.m); this.R = g1(this.R);
     this.x = g3(this.x); this.v = g3(this.v); this.a = g3(this.a);
     this.cap = ncap;
+    if (this.fm?.contactRadii) this.fm.contactRadii = this.R;
   }
 
   load(u: UniverseState): void {
@@ -126,6 +137,7 @@ export class Simulation implements Core {
     this.events = [];
     this.eventEnergy = 0;
     this.dissipated = 0;
+    this.eventL = [0, 0, 0];
     this.stepCount = 0;
     this.lastDt = 0;
     this.whFallback = false;
@@ -191,7 +203,7 @@ export class Simulation implements Core {
     this.x[k] = b.pos[0]; this.x[k + 1] = b.pos[1]; this.x[k + 2] = b.pos[2];
     this.v[k] = b.vel[0]; this.v[k + 1] = b.vel[1]; this.v[k + 2] = b.vel[2];
     this.a[k] = 0; this.a[k + 1] = 0; this.a[k + 2] = 0;
-    this.meta[i] = { id, name: b.name, kind: b.kind, color: b.color, luminosity: b.luminosity, albedo: b.albedo, visual: b.visual, gen: b.gen ?? 0 };
+    this.meta[i] = { id, name: b.name, kind: b.kind, color: b.color, luminosity: b.luminosity, albedo: b.albedo, visual: b.visual, gen: b.gen ?? 0, unit: b.unit };
     return id;
   }
 
@@ -250,7 +262,13 @@ export class Simulation implements Core {
     if (patch.luminosity !== undefined) mt.luminosity = patch.luminosity;
     if (patch.albedo !== undefined) mt.albedo = patch.albedo;
     if (patch.visual !== undefined) mt.visual = patch.visual;
-    this.afterEdit();
+    // Moving a body (drag tool, velocity edits) changes the dynamics but not the list of bodies:
+    // only bump the structure version when something static changed.
+    const staticChange = patch.kind !== undefined || patch.mass !== undefined || patch.radius !== undefined || patch.name !== undefined
+      || patch.color !== undefined || patch.luminosity !== undefined || patch.albedo !== undefined || patch.visual !== undefined;
+    this.invalidate();
+    if (staticChange) this.structureVersion++;
+    this.ledgerEpoch++;
     return true;
   }
 
@@ -275,6 +293,7 @@ export class Simulation implements Core {
   private syncIntegrators(): void { /* x and v are synchronised after every step */ }
 
   private invalidate(): void {
+    this.refreshForceModel();
     this.lf.invalidate();
     this.ias.reset();
     this.wh.invalidate();
@@ -292,9 +311,13 @@ export class Simulation implements Core {
     return sel;
   }
 
-  private refreshForceModel(): void {
+  refreshForceModel(): void {
     const base = this.baseIntegrator();
-    this.fm = makeForceModel(this.cfg, base === 'ias15' ? GR_1PN : GR_POTENTIAL);
+    // Contact softening is needed only while bodies are allowed to overlap: tidal or collisional
+    // fragments (which may not re-accrete inside a Roche zone) and bouncing bodies.
+    let overlap = this.cfg.collisions === 'bounce';
+    if (!overlap) for (let i = 0; i < this.n; i++) if (this.meta[i].gen > 0) { overlap = true; break; }
+    this.fm = makeForceModel(this.cfg, base === 'ias15' ? GR_1PN : GR_POTENTIAL, overlap ? this.R : null);
   }
 
   /** Deterministic pseudo-random numbers in [0, 1) (mulberry32) for debris generation. */
@@ -338,6 +361,9 @@ export class Simulation implements Core {
     const exact = !!opts.exact;
     const tiny = want * 1e-12;
     while (remaining > tiny) {
+      // A remainder that is negligible next to the step size is carried over to the next call
+      // rather than integrated as a degenerate micro-step.
+      if (!exact && !first && remaining < 1e-6 * Math.abs(this.lastDt)) break;
       const h = this.stepOnce(dir, remaining, first || exact, exact);
       if (!(h > 0)) break;
       this.time += dir * h;
@@ -418,6 +444,7 @@ export class Simulation implements Core {
     const eta = this.cfg.eta * (order === 4 ? 2.5 : 1);
     let dtAcc = Math.min(eta * tau, maxStep);
     if (!Number.isFinite(dtAcc) || !(dtAcc > 0)) dtAcc = Math.min(limit, 86400);
+    if (this.cfg.minStep > 0 && dtAcc < this.cfg.minStep) dtAcc = Math.min(this.cfg.minStep, maxStep);
     let q = Math.pow(2, Math.floor(Math.log2(dtAcc)));
     if (this.lfStep > 0 && q > this.lfStep) {
       // Growing the step is deliberately sluggish: a larger step must have been acceptable for
@@ -459,12 +486,25 @@ export class Simulation implements Core {
     for (let i = 1; i < this.n; i++) if (this.m[i] > this.m[big]) big = i;
     const k = big * 3;
     const esc = 2000 * AU;
-    p.flush(this.n, this.m, this.x, this.v, this.R, this.fm, this.cfg.particleEta, esc * esc, this.x[k] ?? 0, this.x[k + 1] ?? 0, this.x[k + 2] ?? 0);
+    // In crowded systems particles feel only the bodies that matter (at least 1e-6 of the heaviest
+    // mass); with few bodies they feel all of them.
+    let src: Int32Array | null = null;
+    if (this.n > 48) {
+      if (this.srcScratch.length < this.n) this.srcScratch = new Int32Array(this.cap);
+      const thr = 1e-6 * this.m[big];
+      let c = 0;
+      for (let i = 0; i < this.n; i++) if (this.m[i] >= thr) this.srcScratch[c++] = i;
+      src = this.srcScratch.subarray(0, c);
+    }
+    p.flush(this.n, this.m, this.x, this.v, this.R, this.fm, this.cfg.particleEta, esc * esc, this.x[k] ?? 0, this.x[k + 1] ?? 0, this.x[k + 2] ?? 0, src);
   }
 
   /* ---------------------------------------------------------------------------------------- */
   /* Diagnostics                                                                               */
   /* ---------------------------------------------------------------------------------------- */
+
+  /** Total orbital angular momentum of the massive bodies. */
+  orbitalAngularMomentum(): Vec3 { return angularMomentum(this.n, this.m, this.x, this.v); }
 
   /** Kinetic + potential energy of the massive bodies. */
   orbitalEnergy(): number {
@@ -481,6 +521,7 @@ export class Simulation implements Core {
       energy: e.kinetic + e.potential,
       eventEnergy: this.eventEnergy,
       dissipated: this.dissipated,
+      eventAngularMomentum: [this.eventL[0], this.eventL[1], this.eventL[2]],
       momentum: momentum(this.n, this.m, this.v),
       angularMomentum: angularMomentum(this.n, this.m, this.x, this.v),
       centerOfMass: com,

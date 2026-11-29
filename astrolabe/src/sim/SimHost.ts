@@ -15,7 +15,7 @@ interface Keyframe {
   m: Float64Array; R: Float64Array; x: Float64Array; v: Float64Array;
   meta: BodyMeta[];
   particles?: ParticleState;
-  eventEnergy: number; dissipated: number;
+  eventEnergy: number; dissipated: number; eventL: [number, number, number];
   wall: number;
 }
 
@@ -134,6 +134,7 @@ export class SimHost {
     const dtReal = Math.min(t - this.lastTick, 100) / 1000;
     this.lastTick = t;
     const running = !this.paused && this.rate !== 0 && sim.n > 0;
+    let caughtUp = true;
     if (running) {
       this.carry += this.rate * dtReal;
       const steps0 = sim.stepCount;
@@ -144,6 +145,8 @@ export class SimHost {
       const behind = Math.abs(this.carry) > maxCarry && Math.abs(this.carry) > Math.abs(sim.lastDt) * 2;
       if (behind) this.carry = Math.sign(this.carry) * maxCarry;
       const t2 = now();
+      // Still owing more than a step after using the whole budget: keep computing without a pause.
+      caughtUp = t2 - t < this.budget * 0.8;
       this.rateWindow.push({ t: t2, sim: adv, steps: sim.stepCount - steps0 });
       while (this.rateWindow.length > 2 && t2 - this.rateWindow[0].t > 600) this.rateWindow.shift();
       if (this.rateWindow.length > 1) {
@@ -161,7 +164,10 @@ export class SimHost {
     }
     const t3 = now();
     if (this.dirty ? t3 - this.lastFrameWall >= 14 : t3 - this.lastFrameWall >= 250) this.sendFrame(t3);
-    return running ? 0 : 30;
+    // When the physics keeps up, one slice per display frame is enough (the renderer extrapolates
+    // between frames); sleeping the rest avoids chopping the motion into needlessly small steps.
+    if (!running) return 30;
+    return caughtUp ? Math.max(1, 14 - (now() - t)) : 0;
   }
 
   private sendStructure(): void {
@@ -225,7 +231,7 @@ export class SimHost {
       time: sim.time, n, m: sim.m.slice(0, n), R: sim.R.slice(0, n), x: sim.x.slice(0, n * 3), v: sim.v.slice(0, n * 3),
       meta: sim.meta.map((mm) => ({ ...mm })),
       particles: sim.particles.count && sim.particles.count <= 6000 ? sim.particles.serialize() : undefined,
-      eventEnergy: sim.eventEnergy, dissipated: sim.dissipated, wall: now(),
+      eventEnergy: sim.eventEnergy, dissipated: sim.dissipated, eventL: [sim.eventL[0], sim.eventL[1], sim.eventL[2]], wall: now(),
     });
     this.lastKeyWall = now();
     if (this.keyframes.length > MAX_KEYFRAMES) {
@@ -251,7 +257,7 @@ export class SimHost {
     const u = sim.toUniverse();
     const hadParticles = !!u.particles;
     sim.load({ ...u, time: kf.time, bodies, particles: kf.particles ?? (hadParticles ? u.particles : undefined) });
-    sim.eventEnergy = kf.eventEnergy; sim.dissipated = kf.dissipated;
+    sim.eventEnergy = kf.eventEnergy; sim.dissipated = kf.dissipated; sim.eventL = [kf.eventL[0], kf.eventL[1], kf.eventL[2]];
     this.keyframes.length = best + 1;
     this.carry = 0;
     this.boundTo.clear();

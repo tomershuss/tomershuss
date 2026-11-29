@@ -51,6 +51,7 @@ export class WisdomHolman {
   static applicable(c: Core): string | null {
     if (c.cfg.forceLaw !== 'newton' && !(c.cfg.forceLaw === 'power' && c.cfg.exponent === 2)) return 'requires the Newtonian force law';
     if (c.cfg.softening > 0) return 'requires zero softening';
+    if (c.fm.contactRadii) return 'cannot handle overlapping fragments';
     if (c.n < 2) return 'needs at least two bodies';
     let mmax = 0, m2 = 0;
     for (let i = 0; i < c.n; i++) {

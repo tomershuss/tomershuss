@@ -18,7 +18,6 @@
  */
 import type { Simulation } from './simulation';
 import { C_LIGHT } from './constants';
-import { pairPotential } from './forces';
 import type { BodyKind } from './types';
 
 function schwarzschildRadius(sim: Simulation, mass: number): number {
@@ -48,6 +47,7 @@ export function resolveEncounters(sim: Simulation, h: number): boolean {
   const C = cfg.rocheCoefficient;
   let contacts: number[] | null = null;
   let disrupt: number[] | null = null;
+  let roche1 = false;
   const tLo = Math.min(-h, 0), tHi = Math.max(-h, 0);
 
   for (let i = 0, i3 = 0; i < n; i++, i3 += 3) {
@@ -72,11 +72,25 @@ export function resolveEncounters(sim: Simulation, h: number): boolean {
         if (m[small] > 0 && m[small] < 0.5 * m[big]) {
           const dR = C * q[small] * cb[big];
           if (r2 < dR * dR) {
-            inRoche[small] = big;
-            if (!hit && rocheEligible(sim, small)) (disrupt ??= []).push(small, big);
+            // Remember the heaviest body whose Roche zone contains this one.
+            const cur = inRoche[small];
+            if (cur < 0 || m[big] > m[cur]) inRoche[small] = big;
+            if (!hit) roche1 = true;
           }
         }
       }
+    }
+  }
+  // Tidal disruption is not instantaneous: a body must stay inside the Roche zone for about two of
+  // its own free-fall times, 2 sqrt(R³ / G m), before it comes apart. A fast plunge straight into
+  // the primary (or a hyperbolic fly-through) is over before the tide can do its work.
+  if (roche) {
+    const ah = Math.abs(h);
+    for (let i = 0; i < n; i++) {
+      const mt = sim.meta[i];
+      if (inRoche[i] < 0) { if (mt.rocheT) mt.rocheT = 0; continue; }
+      mt.rocheT = (mt.rocheT ?? 0) + ah;
+      if (roche1 && mt.rocheT * mt.rocheT * cfg.G * m[i] >= 4 * R[i] * R[i] * R[i] && rocheEligible(sim, i)) (disrupt ??= []).push(i, inRoche[i]);
     }
   }
   if (!contacts && !disrupt) return false;
@@ -85,6 +99,7 @@ export function resolveEncounters(sim: Simulation, h: number): boolean {
   const dead = scratch.dead;
   dead.fill(0);
   const eBefore = sim.orbitalEnergy();
+  const lBefore = sim.orbitalAngularMomentum();
   let changed = false;
 
   if (contacts) {
@@ -108,8 +123,11 @@ export function resolveEncounters(sim: Simulation, h: number): boolean {
   }
   if (changed) {
     sim.compact(dead);
+    sim.refreshForceModel(); // fragments may now overlap: the potential must match the forces
     const eAfter = sim.orbitalEnergy();
     sim.eventEnergy += eBefore - eAfter;
+    const lAfter = sim.orbitalAngularMomentum();
+    for (let d = 0; d < 3; d++) sim.eventL[d] += lBefore[d] - lAfter[d];
     sim.structureVersion++;
   } else if (mode === 'bounce' && contacts) {
     // Inelastic bounces change the orbital energy without changing the body list.
@@ -122,8 +140,12 @@ export function resolveEncounters(sim: Simulation, h: number): boolean {
 
 function rocheEligible(sim: Simulation, i: number): boolean {
   const meta = sim.meta[i];
-  if (meta.gen > 0) return false;
   if (meta.kind === 'blackhole' || meta.kind === 'spacecraft') return false;
+  if (meta.gen > 0) {
+    // Debris: only a clump of at least two cohesive pieces can come apart again.
+    if (!meta.unit || sim.m[i] < 1.9 * meta.unit) return false;
+    return sim.n + Math.round(sim.m[i] / meta.unit) <= sim.cfg.maxBodies;
+  }
   if (sim.R[i] < sim.cfg.rocheMinRadius) return false;
   if (sim.n + sim.cfg.rocheFragments > sim.cfg.maxBodies) return false;
   return true;
@@ -156,6 +178,7 @@ function merge(sim: Simulation, i: number, j: number, dead: Uint8Array, quiet = 
   m[s] = M;
   R[s] = meta[s].kind === 'blackhole' ? Math.max(schwarzschildRadius(sim, M), R[s]) : Math.cbrt(R[s] ** 3 + R[o] ** 3);
   if (meta[s].kind === 'star' && meta[o].kind === 'star') meta[s].luminosity = (meta[s].luminosity ?? 0) + (meta[o].luminosity ?? 0);
+  if (meta[s].gen > 0 && meta[o].gen > 0 && (meta[s].unit || meta[o].unit)) meta[s].unit = Math.min(meta[s].unit ?? Infinity, meta[o].unit ?? Infinity);
   dead[o] = 1;
   sim.dissipated += heat;
   if (!quiet) {
@@ -316,51 +339,86 @@ function bounce(sim: Simulation, i: number, j: number): void {
   }
 }
 
-/** Replace body s by fragments because it is inside the Roche limit of `big`. */
+/**
+ * Replace body s by fragments because it has spent long enough inside the Roche limit of `big`.
+ *
+ * The fragments are laid out as a body that has already been drawn out past the critical Roche
+ * figure: a prolate ellipsoid of the same volume, elongated 3.2 : 0.56 : 0.56 toward the primary and
+ * rotating synchronously with the orbit (the state of a tidally locked moon at break-up). From there on the motion is plain N-body dynamics: the tidal
+ * field shears the fragments into an arc and, eventually, a ring.
+ */
 function tidalDisrupt(sim: Simulation, s: number, big: number, dead: Uint8Array): boolean {
   const { m, R, x, v, meta, cfg } = sim;
-  const nF = Math.min(cfg.rocheFragments, cfg.maxBodies - sim.n);
-  if (nF < 2) return false;
-  const s3 = s * 3;
   const ms = m[s], Rs = R[s];
+  const clump = meta[s].gen > 0 && !!meta[s].unit;
+  const want = clump ? Math.round(ms / meta[s].unit!) : cfg.rocheFragments;
+  const nF = Math.min(want, cfg.rocheFragments, cfg.maxBodies - sim.n);
+  if (nF < 2) return false;
+  const unit = clump ? meta[s].unit! : ms / nF;
+  const s3 = s * 3, b3 = big * 3;
   const base = [x[s3], x[s3 + 1], x[s3 + 2]], vb: [number, number, number] = [v[s3], v[s3 + 1], v[s3 + 2]];
-  const weights: number[] = []; let wsum = 0;
-  for (let k = 0; k < nF; k++) { const w = 0.5 + sim.random(); weights.push(w); wsum += w; }
-  const pts: number[][] = [];
-  let cx = 0, cy = 0, cz = 0;
-  for (let k = 0; k < nF; k++) {
+  // Axes: u toward the primary; orbital angular velocity W = (r × v) / r² of the relative orbit.
+  const rx = base[0] - x[b3], ry = base[1] - x[b3 + 1], rz = base[2] - x[b3 + 2];
+  const wx0 = vb[0] - v[b3], wy0 = vb[1] - v[b3 + 1], wz0 = vb[2] - v[b3 + 2];
+  const dist = Math.hypot(rx, ry, rz);
+  const ux = rx / dist, uy = ry / dist, uz = rz / dist;
+  const Wx = (ry * wz0 - rz * wy0) / (dist * dist), Wy = (rz * wx0 - rx * wz0) / (dist * dist), Wz = (rx * wy0 - ry * wx0) / (dist * dist);
+  // Two unit vectors perpendicular to u.
+  let e2x = uy * 1 - uz * 0, e2y = uz * 0 - ux * 1, e2z = 0;
+  if (Math.hypot(e2x, e2y, e2z) < 1e-6) { e2x = 0; e2y = uz; e2z = -uy; }
+  const e2n = Math.hypot(e2x, e2y, e2z); e2x /= e2n; e2y /= e2n; e2z /= e2n;
+  const e3x = uy * e2z - uz * e2y, e3y = uz * e2x - ux * e2z, e3z = ux * e2y - uy * e2x;
+  // 3.2 × 0.56 × 0.56 ≈ 1: same volume as the original sphere. A prolate figure this elongated
+  // has only ~0.14 of the sphere's self-gravity along its long axis, well below the tidal
+  // stretching anywhere inside the Roche limit, so the debris is genuinely unbound.
+  const LONG = 3.2, SHORT = 0.56;
+  /** Random point in the ellipsoid, relative to the centre. */
+  const sample = (out: number[]): void => {
     let px = 0, py = 0, pz = 0, d2 = 0;
     do { px = sim.random() * 2 - 1; py = sim.random() * 2 - 1; pz = sim.random() * 2 - 1; d2 = px * px + py * py + pz * pz; } while (d2 > 1);
+    const a = px * LONG * Rs, b = py * SHORT * Rs, c = pz * SHORT * Rs;
+    out[0] = a * ux + b * e2x + c * e3x; out[1] = a * uy + b * e2y + c * e3y; out[2] = a * uz + b * e2z + c * e3z;
+  };
+  const weights: number[] = []; let wsum = 0;
+  for (let k = 0; k < nF; k++) { const w = clump ? 1 : 0.5 + sim.random(); weights.push(w); wsum += w; }
+  const pts: number[][] = [];
+  let cx = 0, cy = 0, cz = 0;
+  const tmp = [0, 0, 0];
+  for (let k = 0; k < nF; k++) {
+    sample(tmp);
     const mf = ms * weights[k] / wsum;
-    pts.push([px * Rs * 0.85, py * Rs * 0.85, pz * Rs * 0.85, mf]);
-    cx += mf * px * Rs * 0.85; cy += mf * py * Rs * 0.85; cz += mf * pz * Rs * 0.85;
+    pts.push([tmp[0], tmp[1], tmp[2], mf]);
+    cx += mf * tmp[0]; cy += mf * tmp[1]; cz += mf * tmp[2];
   }
   cx /= ms; cy /= ms; cz /= ms;
-  const name = meta[s].name, color = meta[s].color, gen = meta[s].gen + 1;
-  const b3 = big * 3;
-  const dist = Math.hypot(x[b3] - base[0], x[b3 + 1] - base[1], x[b3 + 2] - base[2]);
-  // Self-binding energy released from the ledger's point of view (uniform sphere).
+  const name = meta[s].name.replace(/ fragment \d+$/, ''), color = meta[s].color, gen = Math.max(1, meta[s].gen);
+  // Self-binding energy of the original body (uniform sphere), for the event log.
   const binding = 0.6 * cfg.G * ms * ms / Rs;
   dead[s] = 1;
   for (let k = 0; k < nF; k++) {
     const p = pts[k];
+    const qx = p[0] - cx, qy = p[1] - cy, qz = p[2] - cz;
+    // Synchronous rotation: v = v_cm + W × q (the mass-weighted sum of W × q vanishes).
     sim.appendBody({
       name: `${name} fragment ${k + 1}`, kind: 'fragment', mass: p[3], radius: Rs * Math.cbrt(p[3] / ms),
-      pos: [base[0] + p[0] - cx, base[1] + p[1] - cy, base[2] + p[2] - cz], vel: [vb[0], vb[1], vb[2]],
-      color, gen, visual: { style: 'rocky', seed: Math.floor(sim.random() * 1e6), palette: meta[s].visual?.palette },
+      pos: [base[0] + qx, base[1] + qy, base[2] + qz],
+      vel: [vb[0] + Wy * qz - Wz * qy, vb[1] + Wz * qx - Wx * qz, vb[2] + Wx * qy - Wy * qx],
+      color, gen, unit, visual: { style: 'rocky', seed: Math.floor(sim.random() * 1e6), palette: meta[s].visual?.palette },
     });
   }
-  const nD = Math.min(cfg.debrisParticles, 4000);
+  // Massless debris only for the first break-up of a body, not when clumps come apart again.
+  const nD = clump ? 0 : Math.min(cfg.debrisParticles, 4000);
   for (let k = 0; k < nD; k++) {
-    let px = 0, py = 0, pz = 0, d2 = 0;
-    do { px = sim.random() * 2 - 1; py = sim.random() * 2 - 1; pz = sim.random() * 2 - 1; d2 = px * px + py * py + pz * pz; } while (d2 > 1);
-    sim.particles.add(base[0] + px * Rs, base[1] + py * Rs, base[2] + pz * Rs, vb[0], vb[1], vb[2], 0);
+    sample(tmp);
+    sim.particles.add(base[0] + tmp[0], base[1] + tmp[1], base[2] + tmp[2],
+      vb[0] + Wy * tmp[2] - Wz * tmp[1], vb[1] + Wz * tmp[0] - Wx * tmp[2], vb[2] + Wx * tmp[1] - Wy * tmp[0], 0);
   }
   sim.pushEvent({
     type: 'roche', time: sim.time,
-    message: `${name} crossed the Roche limit of ${meta[big].name} at ${(dist / 1000).toFixed(0)} km and was torn into ${nF} fragments`,
+    message: clump
+      ? `A re-accreted clump of ${name} debris was pulled apart again by the tide of ${meta[big].name}`
+      : `${name} was torn apart by the tide of ${meta[big].name} at ${(dist / 1000).toFixed(0)} km (${nF} fragments)`,
     bodyIds: [meta[s].id, meta[big].id], pos: [base[0], base[1], base[2]], energy: binding,
-  });
-  void pairPotential;
+  }, clump);
   return true;
 }

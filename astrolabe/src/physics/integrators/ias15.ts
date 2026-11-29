@@ -80,12 +80,14 @@ export class IAS15 {
   private dtPred = 0;
   /** Direction of the last step. */
   private lastDir = 0;
+  /** True while the predictor holds no information (first step, or after it was cleared). */
+  private fresh = true;
   evals = 0;
   iterations = 0;
   rejected = 0;
 
   /** Forget history. Call after any external change to the state. */
-  reset(): void { this.dtNext = 0; this.dtPred = 0; this.lastDir = 0; this.cap = 0; }
+  reset(): void { this.dtNext = 0; this.dtPred = 0; this.lastDir = 0; this.cap = 0; this.fresh = true; }
 
   private ensure(n3: number): void {
     if (this.cap === n3) return;
@@ -95,10 +97,22 @@ export class IAS15 {
     this.g = []; this.b = []; this.e = []; this.bd = [];
     for (let k = 0; k < 7; k++) { this.g.push(mk()); this.b.push(mk()); this.e.push(mk()); this.bd.push(mk()); }
     this.dtPred = 0;
+    this.fresh = true;
+  }
+
+  private clearPredictor(): void {
+    for (let k = 0; k < 7; k++) { this.b[k].fill(0); this.e[k].fill(0); this.g[k].fill(0); }
+    this.fresh = true;
   }
 
   /** Rescale predictor coefficients when the step changes by the factor q. */
   private rescale(q: number): void {
+    if (q > 8 || q < 1 / 64) {
+      // The step changed too much for the old polynomial to be a useful guess (and scaling by up
+      // to q⁷ would swamp the corrector with round-off). Start the iteration from zero instead.
+      this.clearPredictor();
+      return;
+    }
     let f = q;
     for (let k = 0; k < 7; k++) {
       const bk = this.b[k], ek = this.e[k];
@@ -136,7 +150,7 @@ export class IAS15 {
 
     if (this.lastDir !== dir) {
       // Reversing time invalidates the predictor.
-      for (let k = 0; k < 7; k++) { b[k].fill(0); e[k].fill(0); g[k].fill(0); }
+      this.clearPredictor();
       this.dtPred = 0;
       this.lastDir = dir;
     }
@@ -149,9 +163,13 @@ export class IAS15 {
     }
     x0.set(x.subarray(0, n3)); v0.set(v.subarray(0, n3));
 
-    let dtm = Math.min(this.dtNext, limit);
+    // If the caller's limit is within a hair of the step the integrator wants, take the limit:
+    // otherwise the remainder would have to be covered by a vanishingly small extra step.
+    const wanted = this.dtNext;
+    let dtm = limit < wanted * (1 + 1e-9) ? limit : wanted;
     if (!(dtm > 0)) return 0;
     let dtNewM = dtm;
+    let rejectedOnce = false;
 
     for (let attempt = 0; attempt < 40; attempt++) {
       if (this.dtPred > 0 && this.dtPred !== dtm) this.rescale(dtm / this.dtPred);
@@ -194,8 +212,12 @@ export class IAS15 {
         // `err` is the size of the correction just applied to b7, relative to the acceleration.
         // The iteration contracts by roughly three orders of magnitude per pass, so once a
         // correction is below 3e-10 the remaining error is at round-off level.
+        // `err` is the size of the correction just applied to b7, relative to the acceleration.
+        // Iterate until it vanishes at round-off level or stops shrinking (typically 3 passes).
+        // Stopping earlier is tempting — two passes usually suffice — but when the step has just
+        // been cut or stretched the predictor is poorer and the shortfall accumulates.
         if (err < 1e-16) break;
-        if (iter >= 1 && (err < 3e-10 || err >= lastErr)) break;
+        if (iter >= 2 && err >= lastErr) break;
         lastErr = err;
       }
 
@@ -230,10 +252,20 @@ export class IAS15 {
       if (dtNewM < SAFETY * dtm && dtm > MIN_DT) {
         // Reject and retry with the smaller step.
         this.rejected++;
+        rejectedOnce = true;
         dtm = Math.max(dtNewM, MIN_DT);
         continue;
       }
-      if (dtNewM > dtm / SAFETY) dtNewM = dtm / SAFETY;
+      // Limit growth to 4× per step — measured against the step the integrator itself wanted, not
+      // against a step the caller happened to cut short (e.g. the last sliver of a frame).
+      if (!rejectedOnce && dtm < wanted) {
+        // The caller cut this step short (the last sliver of a frame, or slow motion). Its
+        // estimate may still shrink the next step, but must not grow it; and for a sliver so short
+        // that the polynomial is mostly round-off, the estimate is ignored altogether.
+        dtNewM = dtm < 1e-3 * wanted ? wanted : Math.min(dtNewM, wanted);
+      } else if (dtNewM > dtm / SAFETY) {
+        dtNewM = dtm / SAFETY; // limit growth to 4× per step
+      }
       break;
     }
 
@@ -251,10 +283,19 @@ export class IAS15 {
     }
 
     // Predict coefficients for the next step: shift the polynomial origin to h = 1 and rescale by
-    // q = dt_next / dt, then add the correction that was needed this step.
+    // q = dt_next / dt, then add the correction that was needed this step. If the step is about to
+    // change drastically the extrapolation would only amplify round-off, so start clean instead.
     this.dtNext = Math.max(dtNewM, MIN_DT);
     const q = this.dtNext / dtm;
-    for (let k = 0; k < 7; k++) { const bk = b[k], ek = e[k], dk = bd[k]; for (let i = 0; i < n3; i++) dk[i] = bk[i] - ek[i]; }
+    if (q > 8 || q < 1 / 64) {
+      this.clearPredictor();
+      this.dtPred = 0;
+      return dt;
+    }
+    // The correction term b − e is meaningful only if e was a real prediction.
+    if (this.fresh) { for (let k = 0; k < 7; k++) bd[k].fill(0); }
+    else for (let k = 0; k < 7; k++) { const bk = b[k], ek = e[k], dk = bd[k]; for (let i = 0; i < n3; i++) dk[i] = bk[i] - ek[i]; }
+    this.fresh = false;
     let qp = q;
     for (let k = 0; k < 7; k++) {
       const ek = e[k];

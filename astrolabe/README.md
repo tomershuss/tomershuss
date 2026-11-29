@@ -24,6 +24,18 @@ Requirements: Node 20 or newer to build; a desktop browser with WebGL 2 to run. 
 no account, no external API and no downloaded asset: surfaces, skies and rings are generated
 procedurally, and Earth's coastlines come from the public-domain Natural Earth dataset.
 
+## Hosting on GitHub Pages
+
+The repository includes `.github/workflows/deploy-astrolabe.yml`, which builds this folder and
+publishes `dist/` to GitHub Pages on every push to `main`.
+
+1. In the repository on GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Merge this work into `main` (or run the workflow by hand from the **Actions** tab).
+
+The site then lives at `https://<user>.github.io/<repository>/`. The build uses relative asset
+paths, so no base-path configuration is needed. A Pages site is public, including for a private
+repository on a paid plan.
+
 ## What is in it
 
 **Physics** (`src/physics`, plain TypeScript, also runs in Node)
